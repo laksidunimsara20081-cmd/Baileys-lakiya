@@ -121,6 +121,35 @@ const assertColor = async (color: any) => {
 	}
 }
 
+const populateNewsletterMediaMetadata = async (
+	filePath: string,
+	mediaType: (typeof MEDIA_KEYS)[number],
+	uploadData: MediaUploadData,
+	options: MessageContentGenerationOptions
+) => {
+	try {
+		if ((mediaType === 'image' || mediaType === 'video') && typeof uploadData['jpegThumbnail'] === 'undefined') {
+			const { thumbnail, originalImageDimensions } = await generateThumbnail(filePath, mediaType, options)
+			uploadData.jpegThumbnail = thumbnail
+			if (!uploadData.width && originalImageDimensions) {
+				uploadData.width = originalImageDimensions.width
+				uploadData.height = originalImageDimensions.height
+			}
+		} else if (mediaType === 'audio' && typeof uploadData.seconds === 'undefined') {
+			uploadData.seconds = await getAudioDuration(filePath)
+		}
+
+		if (mediaType === 'audio' && uploadData.ptt === true && typeof uploadData.waveform === 'undefined') {
+			uploadData.waveform = await getAudioWaveform(filePath, options.logger)
+		}
+	} catch (error) {
+		options.logger?.warn(
+			{ trace: error instanceof Error ? error.stack : undefined },
+			'failed to obtain extra newsletter media info'
+		)
+	}
+}
+
 export const prepareWAMessageMedia = async (
 	message: AnyMediaMessageContent,
 	options: MessageContentGenerationOptions
@@ -143,13 +172,15 @@ export const prepareWAMessageMedia = async (
 		media: (message as any)[mediaType]
 	}
 	delete (uploadData as any)[mediaType]
+	const isNewsletter = !!options.jid && isJidNewsletter(options.jid)
+
 	// check if cacheable + generate cache key
 	const cacheableKey =
 		typeof uploadData.media === 'object' &&
 		'url' in uploadData.media &&
 		!!uploadData.media.url &&
 		!!options.mediaCache &&
-		mediaType + ':' + uploadData.media.url.toString()
+		mediaType + ':' + (isNewsletter ? 'newsletter:' : 'normal:') + uploadData.media.url.toString()
 
 	if (mediaType === 'document' && !uploadData.fileName) {
 		uploadData.fileName = 'file'
@@ -173,7 +204,6 @@ export const prepareWAMessageMedia = async (
 		}
 	}
 
-	const isNewsletter = !!options.jid && isJidNewsletter(options.jid)
 	if (isNewsletter) {
 		logger?.info({ key: cacheableKey }, 'Preparing raw media for newsletter')
 		const { filePath, fileSha256, fileLength } = await getRawMediaUploadData(
@@ -182,14 +212,23 @@ export const prepareWAMessageMedia = async (
 			logger
 		)
 
-		const fileSha256B64 = fileSha256.toString('base64')
-		const { mediaUrl, directPath } = await options.upload(filePath, {
-			fileEncSha256B64: fileSha256B64,
-			mediaType: mediaType,
-			timeoutMs: options.mediaUploadTimeoutMs
-		})
+		let mediaUrl: string
+		let directPath: string
+		try {
+			const fileSha256B64 = fileSha256.toString('base64')
+			const uploadResult = await options.upload(filePath, {
+				fileEncSha256B64: fileSha256B64,
+				mediaType: options.mediaTypeOverride || mediaType,
+				timeoutMs: options.mediaUploadTimeoutMs,
+				newsletter: true
+			})
+			mediaUrl = uploadResult.mediaUrl
+			directPath = uploadResult.directPath
 
-		await fs.unlink(filePath)
+			await populateNewsletterMediaMetadata(filePath, mediaType, uploadData, options)
+		} finally {
+			await fs.unlink(filePath).catch(() => {})
+		}
 
 		const obj = WAProto.Message.fromObject({
 			// todo: add more support here

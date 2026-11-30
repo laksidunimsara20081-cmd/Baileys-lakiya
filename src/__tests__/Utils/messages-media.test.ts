@@ -366,6 +366,52 @@ describe('getWAUploadToServer', () => {
 		})
 		expect((fetchInit as (RequestInit & { dispatcher?: unknown }) | undefined)?.dispatcher).toBeUndefined()
 	})
+
+	it('routes newsletter uploads to NEWSLETTER_MEDIA_PATH_MAP with server_thumb_gen=1', async () => {
+		let requestedUrl = ''
+		globalThis.fetch = (async input => {
+			requestedUrl = input.toString()
+			return new Response(
+				JSON.stringify({
+					direct_path: '/m1/v/t24/newsletter-img',
+					handle: 'media-handle-123'
+				}),
+				{
+					headers: { 'Content-Type': 'application/json' }
+				}
+			)
+		}) as typeof fetch
+
+		const mediaConn: MediaConnInfo = {
+			auth: 'auth-token',
+			ttl: 60,
+			hosts: [{ hostname: 'mmg.whatsapp.net', maxContentLengthBytes: 1024 }],
+			fetchDate: new Date()
+		}
+		const upload = getWAUploadToServer(
+			{
+				customUploadHosts: [],
+				logger: createLogger(),
+				options: {}
+			} as Partial<SocketConfig> as SocketConfig,
+			async () => mediaConn
+		)
+
+		await expect(
+			upload(tempFilePath, { fileEncSha256B64: 'abc123', mediaType: 'image', newsletter: true })
+		).resolves.toEqual({
+			mediaUrl: 'https://mmg.whatsapp.net/m1/v/t24/newsletter-img',
+			directPath: '/m1/v/t24/newsletter-img',
+			meta_hmac: undefined,
+			fbid: undefined,
+			ts: undefined,
+			handle: 'media-handle-123'
+		})
+
+		expect(requestedUrl).toBe(
+			'https://mmg.whatsapp.net/newsletter/newsletter-image/abc123?auth=auth-token&token=abc123&server_thumb_gen=1'
+		)
+	})
 })
 
 describe('encryptedStream', () => {

@@ -14,6 +14,7 @@ import type {
 	GroupParticipant,
 	MessageReceiptType,
 	MessageRelayOptions,
+	MessageUpsertType,
 	MessageUserReceipt,
 	NewChatMessageCapInfo,
 	SocketConfig,
@@ -38,6 +39,7 @@ import {
 	encodeSignedDeviceIdentity,
 	extractAddressingContext,
 	extractE2ESessionFromRetryReceipt,
+	generateMessageIDV2,
 	getCallStatusFromNode,
 	getHistoryMsg,
 	getNextPreKeys,
@@ -105,6 +107,57 @@ const ENFORCEMENT_TYPE_VALUES = new Set<string>(Object.values(ReachoutTimelockEn
 
 function isValidEnforcementType(value: string | undefined): value is ReachoutTimelockEnforcementType {
 	return typeof value === 'string' && ENFORCEMENT_TYPE_VALUES.has(value)
+}
+
+export const decodeNewsletterNotificationMessage = (
+	node: BinaryNode,
+	child: BinaryNode,
+	meId: string,
+	meLid = ''
+): WAMessage | undefined => {
+	const from = node.attrs.from
+	const plaintextNode = getBinaryNodeChild(child, 'plaintext')
+	if (!from || !plaintextNode?.content) {
+		return undefined
+	}
+
+	const contentBuf =
+		typeof plaintextNode.content === 'string'
+			? Buffer.from(plaintextNode.content, 'binary')
+			: Buffer.from(plaintextNode.content as Uint8Array)
+
+	let messageProto = proto.Message.decode(contentBuf)
+	if (messageProto.deviceSentMessage?.message) {
+		messageProto = proto.Message.fromObject(messageProto.deviceSentMessage.message)
+	}
+
+	const serverId = child.attrs.server_id || node.attrs.server_id
+	const messageId = child.attrs.message_id || serverId || node.attrs.id || generateMessageIDV2(meId)
+	const rawTimestamp = child.attrs.t || node.attrs.t
+	const parsedTimestamp = rawTimestamp ? Number(rawTimestamp) : NaN
+	const messageTimestamp =
+		Number.isFinite(parsedTimestamp) && parsedTimestamp > 0 ? parsedTimestamp : unixTimestampSeconds()
+	const participant = child.attrs.participant || node.attrs.participant
+	const pushName = child.attrs.notify || node.attrs.notify
+
+	const fullMessage = proto.WebMessageInfo.fromObject({
+		key: {
+			remoteJid: from,
+			id: messageId,
+			fromMe: false, // TODO: is this really true though
+			...(participant ? { participant } : {})
+		},
+		message: messageProto,
+		messageTimestamp,
+		...(pushName ? { pushName } : {})
+	}) as WAMessage
+
+	if (serverId) {
+		fullMessage.key.server_id = serverId
+	}
+
+	cleanMessage(fullMessage, meId, meLid)
+	return fullMessage
 }
 
 export const makeMessagesRecvSocket = (config: SocketConfig) => {
@@ -509,28 +562,20 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 				}
 
 				case 'message': {
-					const plaintextNode = getBinaryNodeChild(child, 'plaintext')
-					if (plaintextNode?.content) {
-						try {
-							const contentBuf =
-								typeof plaintextNode.content === 'string'
-									? Buffer.from(plaintextNode.content, 'binary')
-									: Buffer.from(plaintextNode.content as Uint8Array)
-							const messageProto = proto.Message.decode(contentBuf).toJSON()
-							const fullMessage = proto.WebMessageInfo.fromObject({
-								key: {
-									remoteJid: from,
-									id: child.attrs.message_id || child.attrs.server_id,
-									fromMe: false // TODO: is this really true though
-								},
-								message: messageProto,
-								messageTimestamp: +child.attrs.t!
-							}).toJSON() as WAMessage
-							await upsertMessage(fullMessage, 'append')
-							logger.debug('Processed plaintext newsletter message')
-						} catch (error) {
-							logger.error({ error }, 'Failed to decode plaintext newsletter message')
+					try {
+						const fullMessage = decodeNewsletterNotificationMessage(
+							node,
+							child,
+							authState.creds.me!.id,
+							authState.creds.me!.lid || ''
+						)
+						if (fullMessage) {
+							const upsertType: MessageUpsertType = node.attrs.offline ? 'append' : 'notify'
+							await upsertMessage(fullMessage, upsertType)
+							logger.debug({ key: fullMessage.key, upsertType }, 'Processed plaintext newsletter message')
 						}
+					} catch (error) {
+						logger.error({ error }, 'Failed to decode plaintext newsletter message')
 					}
 
 					break

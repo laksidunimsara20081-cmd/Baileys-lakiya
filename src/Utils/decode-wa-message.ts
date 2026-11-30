@@ -16,7 +16,7 @@ import {
 	isPnUser
 	//	transferDevice
 } from '../WABinary'
-import { unpadRandomMax16 } from './generics'
+import { unixTimestampSeconds, unpadRandomMax16 } from './generics'
 import type { ILogger } from './logger'
 
 export const getDecryptionJid = async (sender: string, repository: SignalRepositoryWithLIDStore): Promise<string> => {
@@ -242,10 +242,12 @@ export function decodeMessageNode(stanza: BinaryNode, meId: string, meLid: strin
 		...(msgType === 'newsletter' && stanza.attrs.server_id ? { server_id: stanza.attrs.server_id } : {})
 	}
 
+	const parsedTimestamp = Number(stanza.attrs.t)
+
 	const fullMessage: WAMessage = {
 		key,
 		category: stanza.attrs.category,
-		messageTimestamp: +stanza.attrs.t!,
+		messageTimestamp: Number.isFinite(parsedTimestamp) ? parsedTimestamp : unixTimestampSeconds(),
 		pushName: pushname,
 		broadcast: isJidBroadcast(from)
 	}
@@ -303,7 +305,7 @@ export const decryptMessageNode = (
 
 					let msgBuffer: Uint8Array
 
-					const decryptionJid = await getDecryptionJid(author, repository)
+					const decryptionJid = tag !== 'plaintext' ? await getDecryptionJid(author, repository) : author
 
 					if (tag !== 'plaintext') {
 						// TODO: Handle hosted devices
