@@ -13,6 +13,9 @@ import { Curve, hmacSign } from './crypto'
 import { encodeBigEndian } from './generics'
 import { createSignalIdentity } from './signal'
 
+const isAndroidBrowser = (browser: SocketConfig['browser']) =>
+	browser[1].toLocaleLowerCase().includes('android') || browser[0].toLocaleLowerCase().includes('android')
+
 const getUserAgent = (config: SocketConfig): proto.ClientPayload.IUserAgent => {
 	return {
 		appVersion: {
@@ -20,7 +23,7 @@ const getUserAgent = (config: SocketConfig): proto.ClientPayload.IUserAgent => {
 			secondary: config.version[1],
 			tertiary: config.version[2]
 		},
-		platform: config.browser[1].toLocaleLowerCase().includes('android')
+		platform: isAndroidBrowser(config.browser)
 			? proto.ClientPayload.UserAgent.Platform.ANDROID
 			: proto.ClientPayload.UserAgent.Platform.WEB,
 		releaseChannel: proto.ClientPayload.UserAgent.ReleaseChannel.RELEASE,
@@ -60,7 +63,7 @@ const getClientPayload = (config: SocketConfig) => {
 		userAgent: getUserAgent(config)
 	}
 
-	if (!config.browser[1].toLocaleLowerCase().includes('android')) {
+	if (!isAndroidBrowser(config.browser)) {
 		payload.webInfo = getWebInfo(config)
 	}
 
@@ -85,9 +88,9 @@ export const generateLoginNode = (userJid: string, config: SocketConfig): proto.
 	return proto.ClientPayload.fromObject(payload)
 }
 
-const getPlatformType = (platform: string): proto.DeviceProps.PlatformType => {
+const getPlatformType = (platform: string, os?: string): proto.DeviceProps.PlatformType => {
 	const platformType = platform.toUpperCase()
-	if (platformType === 'ANDROID') {
+	if (platformType === 'ANDROID' || os?.toUpperCase() === 'ANDROID') {
 		return proto.DeviceProps.PlatformType.ANDROID_PHONE
 	}
 
@@ -109,7 +112,7 @@ export const generateRegistrationNode = (
 
 	const companion: proto.IDeviceProps = {
 		os: config.browser[0],
-		platformType: getPlatformType(config.browser[1]),
+		platformType: getPlatformType(config.browser[1], config.browser[0]),
 		requireFullSync: config.syncFullHistory,
 		historySyncConfig: {
 			storageQuotaMb: 10240,

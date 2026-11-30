@@ -98,7 +98,7 @@ export const makeSocket = (config: SocketConfig) => {
 		)
 	}
 
-	if (browser[1].toLocaleLowerCase().includes('android')) {
+	if (browser[1].toLocaleLowerCase().includes('android') || browser[0].toLocaleLowerCase().includes('android')) {
 		logger.warn(
 			'⚠️ Using the Android browser is experimental and may lead to unexpected behavior. Use at your own risk.'
 		)
@@ -811,7 +811,10 @@ export const makeSocket = (config: SocketConfig) => {
 						{
 							tag: 'companion_platform_display',
 							attrs: {},
-							content: `${browser[1]} (${browser[0]})`
+							content:
+								browser[0].toLocaleLowerCase() === 'android'
+									? `${browser[0]} (${browser[1]})`
+									: `${browser[1]} (${browser[0]})`
 						},
 						{
 							tag: 'link_code_pairing_nonce',

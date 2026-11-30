@@ -851,7 +851,8 @@ export const normalizeMessageContent = (content: WAMessageContent | null | undef
 			message?.editedMessage ||
 			message?.associatedChildMessage ||
 			message?.groupStatusMessage ||
-			message?.groupStatusMessageV2
+			message?.groupStatusMessageV2 ||
+			message?.deviceSentMessage
 		)
 	}
 }
@@ -1117,12 +1118,21 @@ export const downloadMediaMessage = async <Type extends 'buffer' | 'stream'>(
 		let mediaType = contentType?.replace('Message', '') as MediaType
 		const media = mContent[contentType!]
 
-		if (!media || typeof media !== 'object' || (!('url' in media) && !('thumbnailDirectPath' in media))) {
+		const hasUrl = typeof media === 'object' && media !== null && 'url' in media && Boolean(media.url)
+		const hasDirectPath =
+			typeof media === 'object' && media !== null && 'directPath' in media && Boolean(media.directPath)
+		const hasThumbnailDirectPath =
+			typeof media === 'object' &&
+			media !== null &&
+			'thumbnailDirectPath' in media &&
+			Boolean(media.thumbnailDirectPath)
+
+		if (!media || typeof media !== 'object' || (!hasUrl && !hasDirectPath && !hasThumbnailDirectPath)) {
 			throw new Boom(`"${contentType}" message is not a media message`)
 		}
 
 		let download: DownloadableMessage
-		if ('thumbnailDirectPath' in media && !('url' in media)) {
+		if ('thumbnailDirectPath' in media && hasThumbnailDirectPath && !hasUrl && !hasDirectPath) {
 			download = {
 				directPath: media.thumbnailDirectPath,
 				mediaKey: media.mediaKey
