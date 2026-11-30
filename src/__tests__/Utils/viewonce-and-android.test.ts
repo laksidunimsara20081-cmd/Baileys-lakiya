@@ -4,6 +4,7 @@ import { proto } from '../../../WAProto/index.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../../Defaults'
 import type { SignalCreds } from '../../Types'
 import { Browsers, getPlatformId } from '../../Utils/browser-utils'
+import { getCompanionPlatformId } from '../../Utils/companion-reg-client-utils'
 import { Curve, signedKeyPair } from '../../Utils/crypto'
 import {
 	downloadMediaMessage,
@@ -23,9 +24,10 @@ describe('Android companion browser support', () => {
 		}
 	}
 
-	it('maps Android platform in getPlatformId to ANDROID_PHONE (16)', () => {
+	it('maps Android platform in getPlatformId to ANDROID_PHONE (16) and pairing id to 1', () => {
 		expect(getPlatformId('Android')).toBe(String(proto.DeviceProps.PlatformType.ANDROID_PHONE))
 		expect(getPlatformId('Chrome')).toBe(String(proto.DeviceProps.PlatformType.CHROME))
+		expect(getCompanionPlatformId(Browsers.android('Lakiya-MD'))).toBe('1')
 	})
 
 	it('configures WEB UserAgent with webInfo and ANDROID_PHONE DeviceProps for Browsers.android', () => {
