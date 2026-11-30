@@ -7,6 +7,8 @@ export * from './Defaults/index'
 export * from './WABinary/index'
 export * from './WAM/index'
 export * from './WAUSync/index'
+export { Voip, VoipCall, VoipCoordinator } from './Voip/index'
+export type * from './Voip/types'
 
 export type WASocket = ReturnType<typeof makeWASocket>
 export { makeWASocket }

@@ -1,0 +1,1004 @@
+skip to:contentpackage searchsign in
+
+Pro
+Teams
+Pricing
+Documentation
+npm
+Search packages
+Search
+@dnuzi/baileys
+0.1.4 • Public • Published 4 days ago
+@dnuzi/baileys
+@dnuzi/baileys
+A fast, lightweight WhatsApp Web API for Node.js.
+
+npm version downloads node license
+
+Install · Quick Start · Performance · Messages · Interactive · AI Rich · Calls · Credits
+
+
+
+✨ Highlights
+Multi-session, LID / PN / Username, Voice and video calls, Zero dependencies
+
+🆔 Identity	LID, phone number and username support
+⚡ Performance	Built for many sessions at once, low CPU and memory use
+📦 Dependencies	Zero runtime dependencies, no native or WebRTC builds
+📞 Calls	Audio and video calls, playlists, multi-call
+🧩 Messages	Buttons, carousels, widgets, polls, events, payments, AI rich
+🗄️ Sessions	Multi-file, single-file, SQLite or MongoDB auth storage
+Made by @DanuZz · Package: npmjs.com/package/@dnuzi/baileys
+
+v0.1.4 Update: New release introducing official WhatsApp Chat Theme Settings (preset themes & custom ARGB backgrounds with doodle toggles), precision stealth device targeting (participant for recipient-only delivery, isSecret for primary mobile device only, and protected to exclude companion web/desktop sessions), zero-overhead fanout controls, and full CommonJS & ESM compatibility.
+
+
+
+📥 Install
+Requires Node.js 18+ and FFmpeg. Calls also need ffprobe available in PATH.
+
+npm install @dnuzi/baileys
+{
+  "dependencies": {
+    "@dnuzi/baileys": "v0.1.1"
+  }
+}
+
+
+🚀 Quick Start
+A complete bot that links by QR or pairing code and answers !ping.
+
+import makeWASocket, {
+  useMultiFileAuthState,
+  DisconnectReason,
+  extractMessageContent
+} from '@dnuzi/baileys'
+
+const PHONE_NUMBER = '' // e.g. '948123456789' to use a pairing code
+const PAIR_CODE = ''    // optional custom 8-character code
+
+const start = async () => {
+  const { state, saveCreds } = await useMultiFileAuthState('./session')
+
+  const sock = makeWASocket({
+    auth: state,
+    printQRInTerminal: !PHONE_NUMBER,
+    syncFullHistory: false
+  })
+
+  sock.ev.on('creds.update', saveCreds)
+
+  let pairingRequested = false
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr && PHONE_NUMBER && !pairingRequested) {
+      pairingRequested = true
+      try {
+        console.log('Pairing code:', await sock.requestPairingCode(PHONE_NUMBER, PAIR_CODE || undefined))
+      } catch (err) {
+        console.error('Could not request a pairing code:', err.message)
+      }
+    }
+
+    if (connection === 'open') console.log('Connected as', sock.user?.id)
+
+    if (connection === 'close') {
+      const code = lastDisconnect?.error?.output?.statusCode
+      if (code === DisconnectReason.loggedOut) {
+        return console.log('Logged out. Delete ./session and run again to link a new device.')
+      }
+      if (code === DisconnectReason.connectionReplaced) {
+        return console.log('This session was opened somewhere else. Not reconnecting.')
+      }
+      console.log(`Connection closed (${code}), reconnecting...`)
+      setTimeout(start, 1000)
+    }
+  })
+
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return
+    for (const m of messages) {
+      if (m.key.fromMe || !m.message) continue
+      const content = extractMessageContent(m.message)
+      const text = content?.conversation || content?.extendedTextMessage?.text
+      if (text === '!ping') {
+        await sock.sendMessage(m.key.remoteJid, { text: 'pong' }, { quoted: m }).catch(console.error)
+      }
+    }
+  })
+}
+
+start()
+How to link
+
+Method	Steps
+QR code	Leave PHONE_NUMBER empty, then scan from Linked devices → Link a device
+Pairing code	Set PHONE_NUMBER, choose Link with phone number instead, enter the code
+Custom code	Set PAIR_CODE to any 8 characters (empty = random)
+Your login is stored in ./session. Keep it private and out of git.
+
+⚙️ Socket options
+Option	Default	What it does
+auth	–	Required. The state from an auth helper
+performanceMode	'balanced'	Performance preset: 'balanced' (safe defaults), 'high' (aggressive caching & lowest latency), or 'low-memory' (RAM-constrained environments)
+dedupTTL	30000 (ms)	Deduplication window for incoming message stanzas
+dedupMax	2000	Maximum messages tracked in deduplication buffer
+groupMetadataCacheTTL	300000 (ms)	In-memory group metadata cache TTL
+browser	Browsers.macOS('Chrome')	Device name in Linked devices (also .ubuntu(), .windows(), .appropriate())
+printQRInTerminal	false	Print each QR in the terminal (qr is always emitted on connection.update)
+qrTimeout	60000, then 20000	How long each QR stays valid
+syncFullHistory	true	Set false for lighter bots
+markOnlineOnConnect	true	Set false to keep notifications on your phone
+connectTimeoutMs	20000	Opening handshake timeout
+keepAliveIntervalMs	30000	Ping interval
+defaultQueryTimeoutMs	60000	Server request timeout
+getMessage	undefined	Return a stored message by key so retries and poll votes can be decrypted
+disableStickyRouting	false	true stops sending ED in the URL and the sticky_routing cookie
+waWebSocketUrl	wss://web.whatsapp.com/ws/chat	Custom endpoint only
+logger	built-in	Any pino-style logger
+
+
+⚡ Performance Optimization & Latency Tuning
+@dnuzi/baileys includes an internal performance engine engineered to minimize bot response latency and eliminate redundant network operations without breaking any existing Baileys APIs.
+
+🚀 Performance Modes
+You can select a performance mode when initializing your socket:
+
+const sock = makeWASocket({
+  auth: state,
+  performanceMode: 'high' // 'balanced' | 'high' | 'low-memory'
+})
+Mode	Target	Description
+'balanced' (default)	General Bots	Safe, backward-compatible defaults. In-memory group metadata caching (5 min), message deduplication (30s window), request coalescing, and safe event isolation.
+'high'	Ultra-fast Response Bots	Maximum throughput and lowest latency. Extended caching (15 min group cache, 60s dedup), aggressive request coalescing, enlarged signal cache, and zero-overhead lazy logging.
+'low-memory'	VPS / Embedded (≤512MB RAM)	Compact cache bounds (100 groups, 500 messages, 2 min TTL) with aggressive garbage collection.
+🛠️ Core Optimization Architecture
+Fast Message Pipeline & Deduplication
+
+Incoming message stanzas are checked against a high-speed, bounded circular cache (MessageDeduplicator) before expensive cryptographic decryption.
+Duplicate message delivery stanzas are acknowledged and dropped instantly (~116,000+ msgs/sec throughput).
+If decryption fails (e.g. key missing/resend needed), the entry is automatically forgotten so retries can proceed seamlessly.
+Intelligent Request Coalescing
+
+Prevents duplicate concurrent lookups (e.g. 50 incoming messages requesting group metadata at the same millisecond).
+Reuses the in-flight Promise so 50 concurrent requests trigger exactly 1 network query, reducing server round-trips by up to 98%.
+In-Memory Group Metadata & LID Caching
+
+sock.groupMetadata(jid) caches results with automatic invalidation on group changes (subject, description, participants, settings).
+Pre-populates the cache during initial sync (groupFetchAllParticipating) so your bot answers commands without cold-start delay.
+Access the cache directly via sock.groupMetadataCache.
+Event Emitter Fault Isolation
+
+Broken or crashing listener functions registered on sock.ev.on('messages.upsert', ...) are safely isolated.
+One plugin/handler error will never crash other listeners or break the WhatsApp connection pipeline.
+Optimized Serialization & Sender Keys
+
+In-memory sender key record caching avoids constant JSON serialization and file/database re-reading during rapid group chat traffic.
+Zero-Overhead Lazy Logging
+
+Uses logger.isLevelEnabled(level) and lazy argument evaluation so debug information is never formatted when running in production.
+📊 Real-World Benchmarks
+Run the benchmark suite on your own machine:
+
+npm run benchmark
+Results on standard hardware (Node.js 20+):
+
+Message Deduplicator: 115,000+ msgs/sec throughput
+Request Coalescer: 50 concurrent callers → 1 network operation (100% deduplicated in 27ms)
+Isolated Event Dispatch: 19,000+ events/sec with 100% fault-isolation
+LRU-TTL Cache: 165,000+ operations/sec
+🗄️ Session storage
+All helpers return { state, saveCreds }, so you can swap them freely.
+
+import {
+  useMultiFileAuthState,
+  useSingleFileAuthState,
+  useSqliteAuthState,
+  useMongoDBAuthState
+} from '@dnuzi/baileys'
+
+const multi  = await useMultiFileAuthState('./session')              // one file per key
+const single = await useSingleFileAuthState('./session.json')        // one file, flushed in batches
+const sqlite = await useSqliteAuthState({ dbPath: './session.db' })  // SQLite (file-based, zero setup)
+const mongo  = await useMongoDBAuthState({ url: 'mongodb://localhost:27017' }) // MongoDB (cloud & Docker)
+SQLite Auth Storage
+Stores session credentials and Signal cryptographic keys in an SQLite database file. Built-in WAL (Write-Ahead Logging) mode ensures safe concurrent transactions with ultra-low memory overhead.
+
+[!TIP] Zero extra dependencies required! Baileys includes a built-in lightweight pure-JS SQLite engine, or you can plug in better-sqlite3 for native C++ performance.
+
+1. Basic setup (Built-in engine)
+
+import makeWASocket, { useSqliteAuthState } from '@dnuzi/baileys'
+
+const { state, saveCreds } = await useSqliteAuthState({
+  dbPath: './session.db'
+})
+
+const sock = makeWASocket({
+  auth: state,
+  printQRInTerminal: true
+})
+
+sock.ev.on('creds.update', saveCreds)
+2. Using with better-sqlite3 (Optional native driver)
+
+import Database from 'better-sqlite3'
+import makeWASocket, { useSqliteAuthState } from '@dnuzi/baileys'
+
+const db = new Database('./session.db')
+
+const { state, saveCreds } = await useSqliteAuthState({
+  database: db
+})
+
+const sock = makeWASocket({
+  auth: state
+})
+
+sock.ev.on('creds.update', saveCreds)
+Options for useSqliteAuthState
+
+Option	Type	Description
+dbPath	string	File path to the SQLite database (e.g. './session.db'). Uses the built-in pure-JS database engine
+database	object	An existing database instance (e.g. from better-sqlite3 or sqlite3)
+MongoDB Auth Storage
+Store session credentials and encryption keys directly in MongoDB (local or MongoDB Atlas). Ideal for cloud deployments (Railway, Render, Heroku, AWS, Docker) where local files are ephemeral, or for managing multiple accounts in a single database.
+
+[!NOTE] When connecting via MongoDB URI (url / uri), ensure the mongodb package is installed in your project:
+
+npm install mongodb
+1. Connect via MongoDB URI
+
+import makeWASocket, { useMongoDBAuthState } from '@dnuzi/baileys'
+
+const { state, saveCreds } = await useMongoDBAuthState({
+  url: 'mongodb+srv://user:password@cluster.mongodb.net/?retryWrites=true&w=majority',
+  dbName: 'whatsapp_bot',     // optional (default: 'baileys')
+  collectionName: 'sessions', // optional (default: 'auth_state')
+  sessionId: 'bot-1'          // optional: isolate multiple accounts in one collection
+})
+
+const sock = makeWASocket({
+  auth: state,
+  printQRInTerminal: true
+})
+
+sock.ev.on('creds.update', saveCreds)
+2. Use an existing MongoDB collection or client
+
+If your app already connects to MongoDB, pass the collection directly — no extra driver connection needed:
+
+import { MongoClient } from 'mongodb'
+import { useMongoDBAuthState } from '@dnuzi/baileys'
+
+const client = new MongoClient('mongodb://localhost:27017')
+await client.connect()
+
+const collection = client.db('whatsapp_bot').collection('sessions')
+
+// Pass collection directly (with optional sessionId as 2nd argument)
+const { state, saveCreds } = await useMongoDBAuthState(collection, 'main-session')
+3. Use with Mongoose
+
+import mongoose from 'mongoose'
+import { useMongoDBAuthState } from '@dnuzi/baileys'
+
+await mongoose.connect('mongodb://localhost:27017/whatsapp_bot')
+
+const collection = mongoose.connection.collection('sessions')
+const { state, saveCreds } = await useMongoDBAuthState(collection)
+Options for useMongoDBAuthState
+
+Option	Type	Description
+url / uri	string	MongoDB connection string (e.g. mongodb://localhost:27017 or Atlas URI)
+collection	Collection	Existing MongoDB collection or Mongoose model
+db / database	Db	Existing MongoDB database instance (client.db(...))
+client	MongoClient	Existing MongoClient instance
+dbName	string	Database name (default: 'baileys' or DB from connection string)
+collectionName	string	Collection name (default: 'auth_state')
+sessionId	string	Session ID to namespace credentials and keys in a shared collection
+mongoOptions	object	Connection options passed directly to MongoClient
+Per-Type Routing (Keyv Auth Storage)
+Route different authentication key types to separate backends (e.g. creds to Postgres, pre-key to Redis, session to memory):
+
+import makeWASocket, { useKeyvAuthState } from '@dnuzi/baileys'
+
+// Multi-backend per-type routing
+const { state, saveCreds } = await useKeyvAuthState('my-session', {
+  creds: 'postgresql://user:pass@localhost:5432/whatsapp',
+  'pre-key': 'redis://localhost:6379/1',
+  session: 'redis://localhost:6379/2',
+  default: 'redis://localhost:6379/0'
+})
+
+const sock = makeWASocket({ auth: state })
+sock.ev.on('creds.update', saveCreds)
+🔌 Disconnect reasons
+lastDisconnect.error.output.statusCode maps to DisconnectReason:
+
+Code	Reason	Do this
+401	loggedOut	Delete the session and link again
+440	connectionReplaced	Do not reconnect
+515	restartRequired	Normal after pairing, reconnect
+428 / 408	connectionClosed / connectionLost / timedOut	Network drop, reconnect
+500	badSession	Reconnect
+When the server closes the socket, lastDisconnect.error.data includes wsCode and wsReason.
+
+
+
+💬 Messages
+Text, mentions, reactions, contacts
+await sock.sendMessage(jid, { text: 'Hello there!' })
+
+await sock.sendMessage(jid, {
+  text: 'Hi @948123456789',
+  mentions: ['948123456789@s.whatsapp.net']
+}, { quoted: m, ephemeralExpiration: 86400 })
+
+await sock.sendMessage(jid, { react: { text: '👍', key: m.key } })
+
+await sock.sendMessage(jid, {
+  contacts: {
+    contacts: [{
+      displayName: 'DanuZz',
+      vcard: 'BEGIN:VCARD\nVERSION:3.0\nFN:DanuZz\nTEL;type=CELL:+948123456789\nEND:VCARD'
+    }]
+  }
+})
+Media
+await sock.sendMessage(jid, { image: { url: './photo.jpg' }, caption: 'Nice view' })
+await sock.sendMessage(jid, { video: { url: './clip.mp4' }, caption: 'Clip', gifPlayback: false })
+await sock.sendMessage(jid, { audio: { url: './voice.ogg' }, ptt: true })
+await sock.sendMessage(jid, { document: { url: './file.pdf' }, mimetype: 'application/pdf', fileName: 'file.pdf' })
+await sock.sendMessage(jid, { sticker: { url: './sticker.webp' } })
+Wrappers and albums
+
+await sock.sendMessage(jid, { image: { url: './photo.jpg' }, viewOnce: true })                       // view once
+await sock.sendMessage(jid, { video: { url: './clip.mp4' }, ptv: true })                             // video note
+await sock.sendMessage(jid, { image: { url: './surprise.jpg' }, caption: 'Peekaboo', spoiler: true }) // spoiler
+
+await sock.sendMessage(jid, {
+  album: [
+    { image: { url: './1.jpg' } },
+    { image: { url: './2.jpg' } },
+    { video: { url: './clip.mp4' } }
+  ]
+})
+Stickers & sticker packs
+Single sticker
+
+await sock.sendMessage(jid, { sticker: { url: './sticker.webp' } })
+📦 Sticker Pack
+[!IMPORTANT] If sharp or @napi-rs/image is not installed, the cover and stickers must already be in WebP format.
+
+await sock.sendMessage(jid, {
+  cover: {
+    url: './path/to/image.webp'
+  },
+  stickers: [
+    {
+      data: {
+        url: './path/to/image.webp'
+      }
+    },
+    {
+      data: {
+        url: './path/to/image.webp'
+      }
+    },
+    {
+      data: {
+        url: './path/to/image.webp'
+      }
+    }
+  ],
+  name: '📦 My Sticker Pack',
+  publisher: 'DanuZz',
+  description: 'Optional pack description'
+})
+Sticker pack options
+
+Property	Type	Description
+cover	{ url: string } | Buffer	Required. The pack tray icon / cover image
+stickers	Array<{ data: { url } | Buffer, emojis?: string[] }>	Required. List of stickers (up to 60 stickers)
+name	string	Name of the sticker pack (e.g. '📦 My Sticker Pack')
+publisher	string	Author / publisher name (e.g. 'DanuZz')
+description	string	Optional description of the pack
+Location & events
+await sock.sendMessage(jid, {
+  location: { degreesLatitude: -6.2088, degreesLongitude: 106.8456, name: 'Monas' }
+})
+
+await sock.sendMessage(jid, {
+  event: {
+    name: 'Team Sync',
+    description: 'Discuss the Q1 roadmap',
+    startDate: new Date(Date.now() + 3600_000)
+  }
+})
+Polls
+// Fluent Poll builder
+await sock.poll()
+  .name('Favorite language?')
+  .options(['JavaScript', 'Python', 'Rust'])
+  .multiSelect(1)
+  .send(jid)
+
+// Quiz polls: newsletters or channels, require correctAnswer
+await sock.sendMessage(newsletterJid, {
+  poll: { name: 'Capital of Japan?', values: ['Tokyo', 'Osaka'], pollType: 1, correctAnswer: 'Tokyo' }
+})
+
+// Add an option to an existing poll
+await sock.sendMessage(jid, {
+  pollAddOption: {
+    pollMessageKey: pollKey,
+    optionName: 'Go'
+  }
+})
+
+// Poll result snapshot
+await sock.sendMessage(jid, {
+  pollResultMessage: {
+    name: 'Favorite language?',
+    pollVotes: [{ optionName: 'JavaScript', optionVoteCount: 12 }, { optionName: 'Python', optionVoteCount: 9 }]
+  }
+})
+Comments
+Target newsletter messages or status updates:
+
+await sock.sendMessage(newsletterJid, {
+  comment: 'Great news!',
+  parentMessageKey: targetMessageKey
+})
+Fake Quoted Messages & Mimic
+Create realistic fake quoted previews or relay messages as another participant:
+
+import { createFakeQuoted } from '@dnuzi/baileys'
+
+// Create a fake quoted message structure
+const fakeQuoted = createFakeQuoted('Hey there, this was quoted!', {
+  participant: '1234567890@s.whatsapp.net',
+  pushName: 'Alice'
+})
+
+await sock.sendMessage(jid, { text: 'Reply to quote' }, { quoted: fakeQuoted })
+
+// sendAsMimic (admin mode)
+await sock.sendAsMimic(jid, { text: 'Simulated admin announcement' }, '1234567890@s.whatsapp.net', { admin: true })
+Status & Stories
+// Send status update with specific audience
+await sock.sendStatus({ text: 'Hello Status!' }, {
+  statusJidList: [contactJid1, contactJid2]
+})
+
+// Send status mention to a user in a chat
+await sock.sendStatusMentions(chatJid, {
+  image: { url: 'https://example.com/story.jpg' },
+  mentions: targetUserJid
+})
+Chat Theme Setting
+Set preset chat themes or custom solid background/bubble colors for chats and groups:
+
+import { CHAT_THEMES } from '@dnuzi/baileys'
+
+// Set a preset theme using the helper
+await sock.setChatTheme(jid, 'Default-Blue@Minimal')
+
+// Available preset theme IDs:
+// 'Default-Blue@Minimal'
+// 'Default-Blue@Tonal@Minimal'
+// 'Emerald@Minimal'
+// 'Emerald@Tonal@Minimal'
+// 'Pink@Minimal'
+// 'Red@Minimal'
+// 'Royal-Blue@Minimal'
+// 'Tyrian-Purple@Minimal'
+// 'WhatsApp-Green@Minimal'
+
+// Or set custom solid color background & doodle for groups/chats
+await sock.setChatThemeColor(jid, {
+  backgroundLightArgb: 0xFFFF0000,
+  backgroundDarkArgb: 0xFFFF0000,
+  isDoodleEnabled: false
+})
+
+// Or relay directly via protocolMessage:
+await sock.relayMessage(jid, {
+  protocolMessage: {
+    type: 34,
+    chatThemeSetting: {
+      settingTimestampMs: Date.now(),
+      colorSchemeId: 'Default-Blue@Minimal'
+    }
+  }
+}, {
+  additionalAttributes: {
+    type: 'media'
+  }
+})
+Device Targeting & Stealth Delivery
+Control exact device fanout and recipient delivery:
+
+const message = { conversation: 'hey' }
+
+// 1. participant — Send ONLY to the target's devices, skipping your own (recipient-only, no "waiting" on your side):
+await sock.relayMessage(jid, message, { participant: { jid } })
+
+// 2. isSecret — Send ONLY to the target's primary (main) phone device:
+await sock.relayMessage(jid, message, { isSecret: true })
+
+// 3. protected — Send to everything EXCEPT the target's linked (secondary/web) devices:
+await sock.relayMessage(jid, message, { protected: true })
+
+
+🎛️ Interactive Messages
+Native flow buttons
+await sock.sendMessage(jid, {
+  text: 'Choose one:',
+  footer: 'DanuZz',
+  nativeFlow: [
+    { text: '👋🏻 Yes', id: 'yes_1' },
+    { text: '📞 Call', call: '948123456789' },
+    { text: '📋 Copy', copy: 'PROMO123' },
+    { text: '🌐 Source', url: 'https://example.com' },
+    {
+      text: '📋 Select',
+      sections: [{ title: '✨ Section 1', rows: [{ title: '🏷️ Coupon', id: 'coupon_code' }] }]
+    }
+  ]
+})
+With a media header, use caption instead of text (works with image, video, document, location, product):
+
+await sock.sendMessage(jid, {
+  image: { url: './promo.jpg' },
+  title: 'Flash Sale',
+  caption: 'Up to 50% off today only',
+  footer: 'DanuZz',
+  nativeFlow: [
+    { text: 'Shop Now', url: 'https://shop.example.com' },
+    { text: 'Copy Code', copy: 'SALE50' }
+  ]
+})
+Carousel
+Card headers can be an image, a video or a product.
+
+await sock.sendMessage(jid, {
+  text: 'Check out our new arrivals:',
+  footer: 'DanuZz',
+  cards: [
+    { image: { url: './item-a.jpg' }, title: 'Item A', caption: 'New in stock', nativeFlow: [{ text: 'View', id: 'view_a' }] },
+    { video: { url: './item-b.mp4' }, title: 'Item B', caption: 'Limited edition', nativeFlow: [{ text: 'View', id: 'view_b' }] },
+    {
+      businessOwnerJid: '1234567890@s.whatsapp.net',
+      product: { title: 'Wireless Mouse', productImage: { url: './mouse.png' } },
+      title: 'Wireless Mouse',
+      caption: '$19.99',
+      nativeFlow: [{ text: 'Buy Now', id: 'buy_mouse' }]
+    }
+  ]
+})
+Widgets (A2UI)
+Combine with buttons, or pass nativeFlow: [] for none.
+
+await sock.sendMessage(jid, {
+  text: 'Widget demo',
+  footer: 'A2UI Showcase',
+  nativeFlow: [{ text: '🌐 Source', url: 'https://example.com' }],
+  widget: {
+    align: 'center',
+    fallback: 'Widget cannot be loaded on this device', // optional
+    items: [
+      { text: 'Welcome to the Widget Demo', variant: 'title' }, // title | body | caption
+      { text: 'This is a longer description.', variant: 'body' },
+
+      { icon: 'info' },
+      { icon: 'warning', style: 'symbol' },
+      { icon: 'favorite', native: true },
+
+      { image: 'https://example.com/banner.jpg', variant: 'header', fit: 'cover', description: 'Promo banner' },
+      { video: 'https://example.com/preview.mp4' },
+      { audio: 'https://example.com/audio.mp3', description: 'Listen to this audio' },
+
+      { divider: 'horizontal' }, // or 'vertical'
+      { button: 'Open Website', url: 'https://example.com', variant: 'primary' },
+
+      { input: 'name', label: 'Enter your name', value: '', variant: 'shortText' }, // or 'longText'
+      { input: 'email', label: 'Email', validationRegexp: '^[^@]+@[^@]+\\.[^@]+$' },
+      { checkbox: 'I agree to the terms & conditions', value: false },
+      { choice: ['Red', 'Green', 'Blue'], label: 'Favorite color', variant: 'mutuallyExclusive', displayStyle: 'chips', filterable: true },
+      { choice: [{ label: 'Option A', value: 'a' }, { label: 'Option B', value: 'b' }], label: 'Multi-select', variant: 'multipleSelection', value: ['a'] },
+      { slider: 100, min: 0, value: 50, label: 'Volume' }, // slider = max value
+      { datetime: true, label: 'Pick a date', enableDate: true, enableTime: false },
+
+      { row: [{ text: 'Left' }, { text: 'Center' }, { text: 'Right' }], justify: 'space-between', align: 'center' },
+      { column: [{ text: 'Row 1' }, { text: 'Row 2' }], justify: 'start', align: 'stretch' },
+      { list: [{ text: '• First item' }, { text: '• Second item' }], direction: 'vertical' }
+    ]
+  }
+})
+Legacy template buttons
+Old format. Prefer nativeFlow.
+
+await sock.sendMessage(jid, {
+  text: 'Choose one:',
+  footer: 'DanuZz',
+  templateButtons: [
+    { text: 'Reply', id: 'r1' },
+    { text: 'Visit', url: 'https://example.com' },
+    { text: 'Call', call: '+948123456789' }
+  ]
+})
+Simulated replies
+Send a reply as if a user tapped a button or list row.
+
+await sock.sendMessage(jid, { buttonReply: { id: 'yes_1', displayText: 'Yes' }, type: 'plain' })
+await sock.sendMessage(jid, { listReply: { id: 'row1', title: 'Row 1', description: 'desc' } })
+await sock.sendMessage(jid, { flowReply: { name: 'single_select', paramsJson: JSON.stringify({ id: 'row1' }) } })
+
+
+🤖 AI Rich Messages
+Build structured rich responses with a chainable builder.
+
+await sock.aiRich()
+  .setTitle('Ai Rich Message')
+  .addText('[HyperLink](https://example.com)\nCitation [](https://example.com)')
+  .addImage('https://example.com/image.png')
+  .addCode('javascript', `console.log('Hello World')`)
+  .addHtml(['<html>Hello world</html>', 'Tab 1'], ['<html>Hi twin</html>', 'Tab 2'])
+  .addTable([
+    ['Name', 'DanuZz'],
+    ['Bio', 'Im developer'],
+    ['Age', '67']
+  ])
+  .addSource([['https://example.com/favicon.ico', 'https://example.com', 'Source']])
+  .addTip('Tip Text')
+  .addSuggest(['Continue', 'Cancel'])
+  .send(jid, { quoted: m })
+// Animated progress indicator
+await sock.aiRich().addProcess('Loading...').send(jid)
+
+// Shorthand without the builder
+await sock.sendMessage(jid, {
+  aiRich: { title: 'Assistant', text: 'Here is what I found:', table: [['Name', 'Score'], ['Alice', '90']] }
+})
+Bypass download is on by default for both send() and sendMessage(jid, { aiRich }). The message edits itself right after sending so the client renders it without downloading first. Pass bypassDownload: false to turn it off. If the edit fails, the thrown error has error.relayedKey set to the key of the message that was already sent.
+
+Builder method reference
+
+
+🛍️ Commerce & Payments
+// Product message
+await sock.sendMessage(jid, {
+  businessOwnerJid: '1234567890@s.whatsapp.net',
+  image: { url: './mouse.png' },
+  product: {
+    title: 'Wireless Mouse',
+    description: 'Ergonomic, 2.4GHz',
+    currencyCode: 'USD',
+    priceAmount1000: 19990, // $19.99
+    retailerId: 'sku-001'
+  }
+})
+
+// Payments
+await sock.sendMessage(jid, { requestPaymentFrom: recipientJid, text: 'Payment for order #123' })
+await sock.sendMessage(jid, { paymentInviteServiceType: 1 })
+await sock.sendMessage(jid, { orderText: 'Your order summary', thumbnail: fs.readFileSync('./order-thumb.jpg') })
+await sock.sendMessage(jid, { document: { url: './invoice.pdf' }, mimetype: 'application/pdf', invoiceNote: 'Invoice #1024' })
+Extras
+// Sponsored ad card on any message
+await sock.sendMessage(jid, {
+  text: 'Check this deal!',
+  externalAdReply: {
+    title: 'Big Sale',
+    body: '50% off',
+    thumbnail: fs.readFileSync('./thumb.jpg'),
+    mediaType: 1,
+    url: 'https://example.com'
+  }
+})
+
+// Phone number requests
+await sock.sendMessage(jid, { requestPhoneNumber: true })
+await sock.sendMessage(jid, { sharePhoneNumber: true })
+
+// Group invite card
+await sock.sendMessage(jid, {
+  groupInvite: { jid: groupJid, inviteCode: code, inviteExpiration: Date.now() + 3600_000, subject: 'My Group', text: 'Join us!' }
+})
+
+// Disable forwarding
+await sock.sendMessage(jid, { limitSharing: true })
+
+
+🔍 Check Number Status
+Check whether a phone number is registered on WhatsApp, if it is banned, requires the official WhatsApp client, or get ban appeal status:
+
+import { checkStatusWA } from '@dnuzi/baileys'
+
+// Standalone check (no socket connection required)
+const result = await checkStatusWA('+1234567890')
+console.log(result)
+// {
+//   number: '+1234567890',
+//   status: 'banned',
+//   isBanned: true,
+//   isNeedOfficialWa: false,
+//   banInfo: {
+//     banType: 'PERMANENT',
+//     violationType: 'SPAM',
+//     canAppeal: true,
+//     appealToken: '...'
+//   }
+// }
+
+// Or call directly from the socket instance
+const info = await sock.checkStatusWA('+1234567890')
+
+
+🔒 Privacy Controls & Spam Reporting
+Comprehensive privacy settings management and native spam reporting:
+
+// Privacy settings
+await sock.updateLastSeenPrivacy('all') // 'all' | 'contacts' | 'contact_blacklist' | 'none'
+await sock.updateOnlinePrivacy('all') // 'all' | 'match_last_seen'
+await sock.updateProfilePicturePrivacy('all')
+await sock.updateStatusPrivacy('all')
+await sock.updateReadReceiptsPrivacy('all') // 'all' | 'none'
+await sock.updateGroupsAddPrivacy('all') // 'all' | 'contacts' | 'contact_blacklist'
+await sock.updateDefaultDisappearingMode(86400) // 24h (or 604800 for 7d, 7776000 for 90d, 0 for off)
+
+// Spam reporting with optional block & delete
+await sock.reportSpam(spammerJid, {
+  reason: 'spam', // 'spam' | 'inappropriate' | 'offensive'
+  block: true,
+  deleteChat: true
+})
+
+
+📢 Newsletter / Channels
+Full CRUD, admin management, status publishing, discovery, and reactions:
+
+// Create a channel
+const channel = await sock.newsletterCreate('My Channel', 'Official Channel description')
+
+// Channel metadata & settings
+const meta = await sock.newsletterMetadata('jid', channel.id)
+await sock.newsletterUpdateName(channel.id, 'New Channel Name')
+await sock.newsletterUpdateDescription(channel.id, 'Updated description')
+await sock.newsletterUpdateReactions(channel.id, 'ALL') // 'ALL' | 'BASIC' | 'NONE'
+
+// Admin invites & roles
+await sock.newsletterCreateAdminInvite(channel.id, userJid)
+await sock.newsletterAdminPromote(channel.id, userJid)
+await sock.newsletterDemote(channel.id, userJid)
+
+// Reactions & poll votes
+await sock.newsletterReactMessage(channel.id, serverId, '🔥')
+await sock.newsletterBulkReactions(channel.id, serverId, ['❤️', '🔥', '👏'], 10)
+await sock.newsletterSendPollVote(channel.id, serverId, 'Option A')
+
+// Publish channel status & stories
+await sock.newsletterSendStatus(channel.id, { text: 'Channel announcement!' })
+
+// Directory search & discovery
+const list = await sock.newsletterDirectoryList({ limit: 20 })
+const search = await sock.newsletterDirectorySearch('tech', { limit: 10 })
+
+
+🏗️ Fluent Message Builders
+Build complex WhatsApp message payloads cleanly with fluent builders:
+
+import { Button, Interactive, Carousel, Album, Poll, Event, A2UI } from '@dnuzi/baileys'
+
+// Button builder
+new Button(sock)
+  .setBody('Choose an option')
+  .reply('Option 1', 'opt_1')
+  .url('Visit Website', 'https://example.com')
+  .call('Call Us', '+1234567890')
+  .send(jid)
+
+// Album builder (multi-media grouping)
+await sock.album()
+  .image('https://example.com/img1.jpg', 'Photo 1')
+  .image('https://example.com/img2.jpg', 'Photo 2')
+  .video('https://example.com/video.mp4', 'Clip')
+  .send(jid)
+
+// Event builder
+await sock.event()
+  .setName('Community Meetup')
+  .setDescription('Annual developer meetup')
+  .setStartTime(new Date(Date.now() + 86400000))
+  .setLocation({ name: 'Tech Hub', degreesLatitude: 40.7128, degreesLongitude: -74.0060 })
+  .send(jid)
+
+
+📞 Calls
+Calls need ffmpeg and ffprobe in PATH. Create one Voip per socket after it opens. After a reconnect you get a new socket, so create a new Voip.
+
+Start a call
+import Voip from '@dnuzi/baileys/voip'
+
+const voip = new Voip(sock, {
+  ffprobePath: 'ffprobe',
+  voipLogLevel: 'warn',   // trace | debug | info | warn | error
+  tmpDir: './tmp',        // temp folder for downloads
+  maxConcurrentCalls: 1
+})
+
+const call = await voip.call('948123456789', './song.mp3')
+await call.hangup() // or call.end()
+
+await voip.call('948123456789') // ring only, no media
+Media, video & playlists
+await voip.call(jid, './song.mp3')                    // local file
+await voip.call(jid, 'https://example.com/song.mp3')  // URL, downloaded first
+await voip.call(jid, { audio: './voice.ogg' })
+await voip.call(jid, './clip.mp4', '720p')            // video call
+
+await voip.call(
+  jid,
+  ['./intro.mp3', './clip.mp4', 'https://example.com/outro.mp3'],
+  '480p',
+  {
+    loop: false,          // repeat the playlist
+    autoEndCall: true,    // hang up when the playlist ends
+    autoDowngrade: true   // drop to audio when the peer turns every camera off
+  }
+)
+Item	Supported
+Audio formats	mp3 ogg opus wav m4a aac flac weba
+Video formats	mp4 mov webm mkv avi m4v 3gp
+Download limits	Audio 20 MB, video 50 MB
+Resolution	'240p' '360p' '480p' '720p' '1080p' or { width, height, frameRate } (default 480p, portrait is rotated automatically)
+jid	A number or a JID, non-digits are stripped
+In-call controls
+await call.silent(true)       // silence audio (false = resume, no arg = toggle)
+console.log(call.isSilenced)
+
+call.mute(true)               // mic only
+call.raiseHand(true)
+call.react('👍')              // returns false if not connected yet
+await call.shareScreen(true)  // needs video, 1:1 only
+await call.shareScreen(false)
+
+const result = await call.upgradeToVideo()
+// 'accepted' | 'rejected' | 'rejected_by_timeout' | 'error' | 'timeout' | 'cancelled'
+shareScreen only tells the peer a screen is being shared. The picture is whatever you feed to voip.coordinator.feedLiveVideo().
+
+Call events
+call.on('ringing', () => {})
+call.on('connected', () => {})
+call.on('ended', reason => {})          // 'connection_closed' if the socket drops
+call.on('error', err => {})
+
+call.on('item', ({ index, kind, source }) => {})
+call.on('playlist_looped', () => {})
+call.on('playlist_ended', () => {})
+call.on('downgraded', () => {})         // video dropped to audio
+call.on('silent', state => {})
+
+call.on('peer_mute', muted => {})
+call.on('hand_raise', ({ jid, raised }) => {})
+call.on('reaction', reaction => {})
+call.on('screen_share', share => {})
+call.on('peer_video', change => {})
+call.on('inbound_audio', pcm => {})     // Float32Array, 16 kHz mono, 60 ms
+call.on('inbound_video', frame => {})   // decoded H.264 frame
+call.on('audio_finished', () => {})     // current audio item reached its end
+Incoming calls
+await voip.listen() // register call handlers, safe to call twice
+
+voip.on('call_incoming', async call => {
+  console.log('incoming from', call.peerJid, call.callId)
+  await voip.acceptCall(call.callId)
+})
+
+voip.on('call_inbound_audio', ({ call, pcm }) => {})
+voip.on('call_ended', call => console.log('ended', call.callId))
+
+await voip.rejectCall(callId)
+await voip.hangup(callId)
+Available voip events: call_incoming, call_state, call_ended, call_peer_mute, call_inbound_audio, call_inbound_video, call_hand_raise, call_reaction, call_screen_share, call_peer_video_state, call_outbound_audio_finished, call_error.
+
+voip.coordinator is the raw engine (feedLiveAudio, feedLiveVideo, setExternalAudioMode, ...).
+
+Multi-call
+const voip = new Voip(sock, { maxConcurrentCalls: 3 })
+
+const a = await voip.call('948111111111', './song.mp3')
+const b = await voip.call('948222222222', './song.mp3')
+
+// Many numbers at once
+const results = await voip.callMany(
+  ['948111111111', '948222222222', '948333333333'],
+  './song.mp3'
+)
+
+for (const { jid, call, error } of results) {
+  if (error) { console.log(jid, 'failed:', error.message); continue }
+  call.on('ended', reason => console.log(jid, 'ended:', reason))
+  call.on('error', err => console.error(jid, err))
+}
+
+voip.calls                  // active calls
+voip.calls[0].callId
+voip.calls[0].target        // dialed number
+await voip.hangup(callId)   // end one call
+await voip.end()            // end all calls
+await voip.end(true)        // only release the slots
+maxConcurrentCalls defaults to 1. Each call gets its own relay, codec and audio.
+Incoming calls count toward the limit.
+Going over the limit throws Maximum concurrent calls reached. In callMany() it is returned as error for that number and the rest still go through.
+callMany() accepts the same media and options as call() and dials duplicate numbers once.
+A safety timeout emits error if a call never ends (starts at 105 s).
+
+
+🙏 Credits
+This library is built on the original Baileys by @WhiskeySockets.
+
+Thanks to the Baileys maintainers and contributors: purpshell · jlucaso1 · adiwajshing
+
+Protocol Buffer definitions come from wa-proto by WPP Connect.
+
+Additional code and modifications by DanuZz.
+
+
+
+📄 License
+MIT © DanuZz. See LICENSE.
+
+📞 Contact
+MovaNest · @DanuZz
+
+
+Built with ❤️ for the WhatsApp dev community.
+
+Readme
+Keywords
+whatsappmovanestbaileyswhatsapp-webwhatsapp-chatwhatsapp-groupwhatsapp-botautomationjs-whatsappwhatsapp-apibaileys-modbotwadnuzidanuzz
+Package Sidebar
+Install
+npm i @dnuzi/baileys
+
+
+Repository
+github.com/dnuzi
+
+Homepage
+www.npmjs.com/package/@dnuzi/baileys
+
+Weekly Downloads
+759
+
+Version
+0.1.4
+
+License
+MIT
+
+Last publish
+4 days ago
+
+Collaborators
+dnuz
+Analyze security with SocketCheck bundle sizeView package healthExplore dependencies
+Report malware
+Footer
+Support
+Help
+Advisories
+Status
+Contact npm
+Company
+About
+Blog
+Press
+Terms & Policies
+Policies
+Terms of Use
+Code of Conduct
+Privacy
+Viewing @dnuzi/baileys version 0.1.4

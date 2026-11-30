@@ -119,6 +119,13 @@ import makeWASocket from '@whiskeysockets/baileys'
     - [Downloading Media Messages](#downloading-media-messages)
     - [Re-upload Media Message to Whatsapp](#re-upload-media-message-to-whatsapp)
 - [Reject Call](#reject-call)
+- [Calls (VoIP)](#calls-voip)
+    - [Start a Call](#start-a-call)
+    - [Media, Video & Playlists](#media-video--playlists)
+    - [In-Call Controls](#in-call-controls)
+    - [Call Events](#call-events)
+    - [Incoming Calls](#incoming-calls)
+    - [Multi-Call](#multi-call)
 - [Send States in Chat](#send-states-in-chat)
     - [Reading Messages](#reading-messages)
     - [Update Presence](#update-presence)
@@ -769,6 +776,153 @@ await sock.updateMediaMessage(msg)
 
 ```ts
 await sock.rejectCall(callId, callFrom)
+```
+
+## Calls (VoIP)
+
+Calls require `ffmpeg` and `ffprobe` available in `PATH`. Create one `Voip` instance per socket after `connection === 'open'`. When reconnecting creates a new socket, create a new `Voip` instance.
+
+### Start a Call
+
+```ts
+import Voip from 'baileys/voip'
+// or: import { Voip } from 'baileys'
+
+const voip = new Voip(sock, {
+    ffprobePath: 'ffprobe',
+    ffmpegPath: 'ffmpeg',
+    voipLogLevel: 'warn', // 'trace' | 'debug' | 'info' | 'warn' | 'error'
+    tmpDir: './tmp',
+    maxConcurrentCalls: 1
+})
+
+const call = await voip.call('948123456789', './song.mp3')
+await call.hangup() // or call.end()
+
+// Ring only (no media)
+await voip.call('948123456789')
+```
+
+### Media, Video & Playlists
+
+```ts
+await voip.call(jid, './song.mp3')                   // local file
+await voip.call(jid, 'https://example.com/song.mp3') // URL (downloaded first)
+await voip.call(jid, { audio: './voice.ogg' })
+await voip.call(jid, './clip.mp4', '720p')           // video call
+
+await voip.call(
+    jid,
+    ['./intro.mp3', './clip.mp4', 'https://example.com/outro.mp3'],
+    '480p',
+    {
+        loop: false,          // repeat the playlist
+        autoEndCall: true,    // hang up when the playlist ends
+        autoDowngrade: true   // drop to audio when the peer turns every camera off
+    }
+)
+```
+
+| Item | Supported |
+| --- | --- |
+| Audio formats | `mp3`, `ogg`, `opus`, `wav`, `m4a`, `aac`, `flac`, `weba` |
+| Video formats | `mp4`, `mov`, `webm`, `mkv`, `avi`, `m4v`, `3gp` |
+| Download limits | Audio 20 MB, video 50 MB |
+| Resolution | `'240p'`, `'360p'`, `'480p'`, `'720p'`, `'1080p'` or `{ width, height, frameRate }` (default `'480p'`, portrait is rotated automatically) |
+| `jid` | Phone number or JID (non-digits are stripped automatically) |
+
+### In-Call Controls
+
+```ts
+await call.silent(true)       // silence audio (false = resume, no arg = toggle)
+console.log(call.isSilenced)
+
+await call.mute(true)         // mic only
+await call.raiseHand(true)
+call.react('👍')              // returns false if not connected yet
+await call.shareScreen(true)  // needs video, 1:1 only
+await call.shareScreen(false)
+
+const result = await call.upgradeToVideo()
+// 'accepted' | 'rejected' | 'rejected_by_timeout' | 'error' | 'timeout' | 'cancelled'
+```
+
+`shareScreen` signals screen sharing state to the peer; video frames are fed via `voip.coordinator.feedLiveVideo()`.
+
+### Call Events
+
+```ts
+call.on('ringing', () => {})
+call.on('connected', () => {})
+call.on('ended', reason => {}) // 'connection_closed' if the socket drops
+call.on('error', err => {})
+
+call.on('item', ({ index, kind, source }) => {})
+call.on('playlist_looped', () => {})
+call.on('playlist_ended', () => {})
+call.on('downgraded', () => {}) // video dropped to audio
+call.on('silent', state => {})
+
+call.on('peer_mute', muted => {})
+call.on('hand_raise', ({ jid, raised }) => {})
+call.on('reaction', reaction => {})
+call.on('screen_share', share => {})
+call.on('peer_video', change => {})
+call.on('inbound_audio', pcm => {})   // Float32Array, 16 kHz mono, 60 ms
+call.on('inbound_video', frame => {}) // decoded H.264 frame
+call.on('audio_finished', () => {})   // current audio item reached its end
+```
+
+### Incoming Calls
+
+```ts
+await voip.listen() // register call handlers, safe to call twice
+
+voip.on('call_incoming', async call => {
+    console.log('incoming from', call.peerJid, call.callId)
+    await voip.acceptCall(call.callId)
+})
+
+voip.on('call_inbound_audio', ({ call, pcm }) => {})
+voip.on('call_ended', call => console.log('ended', call.callId))
+
+await voip.rejectCall(callId)
+await voip.hangup(callId)
+```
+
+Available `voip` events: `call_incoming`, `call_state`, `call_ended`, `call_peer_mute`, `call_inbound_audio`, `call_inbound_video`, `call_hand_raise`, `call_reaction`, `call_screen_share`, `call_peer_video_state`, `call_outbound_audio_finished`, `call_error`.
+
+`voip.coordinator` provides raw engine access (`feedLiveAudio`, `feedLiveVideo`, `setExternalAudioMode`).
+
+### Multi-Call
+
+```ts
+const voip = new Voip(sock, { maxConcurrentCalls: 3 })
+
+const a = await voip.call('948111111111', './song.mp3')
+const b = await voip.call('948222222222', './song.mp3')
+
+const results = await voip.callMany(
+    ['948111111111', '948222222222', '948333333333'],
+    './song.mp3'
+)
+
+for (const { jid, call, error } of results) {
+    if (error) {
+        console.log(jid, 'failed:', error.message)
+        continue
+    }
+
+    call.on('ended', reason => console.log(jid, 'ended:', reason))
+    call.on('error', err => console.error(jid, err))
+}
+
+console.log(voip.calls)          // active calls
+console.log(voip.calls[0]?.callId)
+console.log(voip.calls[0]?.target)
+await voip.hangup(callId)        // end one call
+await voip.end()                 // end all calls
+await voip.end(true)             // only release the slots
 ```
 
 ## Send States in Chat
