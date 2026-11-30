@@ -37,19 +37,33 @@ import type { ILogger } from './logger'
 
 const getTmpFilesDirectory = () => tmpdir()
 
-const getImageProcessingLibrary = async () => {
-	//@ts-ignore
-	const [jimp, sharp] = await Promise.all([import('jimp').catch(() => {}), import('sharp').catch(() => {})])
+type ImageProcessingLibrary = {
+	sharp?: typeof import('sharp')
+	jimp?: typeof import('jimp')
+}
 
-	if (sharp) {
-		return { sharp }
+let cachedImageLibPromise: Promise<ImageProcessingLibrary> | undefined
+
+export const getImageProcessingLibrary = async (): Promise<ImageProcessingLibrary> => {
+	if (!cachedImageLibPromise) {
+		cachedImageLibPromise = (async () => {
+			// @ts-ignore
+			const [jimp, sharp] = await Promise.all([import('jimp').catch(() => {}), import('sharp').catch(() => {})])
+
+			if (sharp) {
+				return { sharp }
+			}
+
+			if (jimp) {
+				return { jimp }
+			}
+
+			cachedImageLibPromise = undefined
+			throw new Boom('No image processing library available')
+		})()
 	}
 
-	if (jimp) {
-		return { jimp }
-	}
-
-	throw new Boom('No image processing library available')
+	return cachedImageLibPromise
 }
 
 export const hkdfInfoKey = (type: MediaType) => {

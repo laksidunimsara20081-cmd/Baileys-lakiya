@@ -174,7 +174,7 @@ export const makeEventBuffer = (logger: ILogger): BaileysBufferableEventEmitter 
 		emit<T extends BaileysEvent>(event: BaileysEvent, evData: BaileysEventMap[T]) {
 			// Check if this is a messages.upsert with a different type than what's buffered
 			// If so, flush the buffered messages first to avoid type overshadowing
-			if (event === 'messages.upsert') {
+			if (isBuffering && event === 'messages.upsert') {
 				const { type } = evData as BaileysEventMap['messages.upsert']
 				const existingUpserts = Object.values(data.messageUpserts)
 				if (existingUpserts.length > 0) {
@@ -210,26 +210,11 @@ export const makeEventBuffer = (logger: ILogger): BaileysBufferableEventEmitter 
 			return async (...args) => {
 				buffer()
 				try {
-					const result = await work(...args)
-					// If this is the only buffer, flush after a small delay
-					if (bufferCount === 1) {
-						setTimeout(() => {
-							if (isBuffering && bufferCount === 1) {
-								flush()
-							}
-						}, 100) // Small delay to allow nested buffers
-					}
-
-					return result
-				} catch (error) {
-					throw error
+					return await work(...args)
 				} finally {
 					bufferCount = Math.max(0, bufferCount - 1)
-					if (bufferCount === 0) {
-						// Only schedule ONE timeout, not 10,000
-						if (!flushPendingTimeout) {
-							flushPendingTimeout = setTimeout(flush, 100)
-						}
+					if (bufferCount === 0 && !flushPendingTimeout) {
+						flushPendingTimeout = setTimeout(flush, 100)
 					}
 				}
 			}

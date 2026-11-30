@@ -81,18 +81,12 @@ export type MessageWithContextInfo =
 	| 'stickerPackMessage'
 	| 'pollResultSnapshotMessage'
 	| 'messageHistoryNotice'
+	| 'richResponseMessage'
 
 export type DownloadableMessage = { mediaKey?: Uint8Array | null; directPath?: string | null; url?: string | null }
 
 export type MessageReceiptType =
-	| 'read'
-	| 'read-self'
-	| 'hist_sync'
-	| 'peer_msg'
-	| 'sender'
-	| 'inactive'
-	| 'played'
-	| undefined
+	'read' | 'read-self' | 'hist_sync' | 'peer_msg' | 'sender' | 'inactive' | 'played' | undefined
 
 export type MediaConnInfo = {
 	auth: string
@@ -122,8 +116,33 @@ type Contextable = {
 	/** add contextInfo to the message */
 	contextInfo?: proto.IContextInfo
 }
-type ViewOnce = {
+
+export type ExternalAdReplyOptions = {
+	title?: string
+	body?: string
+	thumbnail?: Buffer | Uint8Array
+	largeThumbnail?: boolean
+	renderLargerThumbnail?: boolean
+	url?: string
+	thumbnailUrl?: string
+	mediaUrl?: string
+	sourceUrl?: string
+	mediaType?: proto.ContextInfo.ExternalAdReplyInfo.MediaType | number
+	sourceApp?: string
+	showAdAttribution?: boolean
+	containsAutoReply?: boolean
+}
+
+type MessageWrapperOptions = {
 	viewOnce?: boolean
+	viewOnceV2?: boolean
+	viewOnceV2Extension?: boolean
+	ephemeral?: boolean
+	isLottie?: boolean
+	groupStatus?: boolean
+	ai?: boolean
+	secureMetaServiceLabel?: boolean
+	externalAdReply?: ExternalAdReplyOptions
 }
 
 type Editable = {
@@ -229,6 +248,148 @@ export type WASendableProduct = Omit<proto.Message.ProductMessage.IProductSnapsh
 	productImage: WAMediaUpload
 }
 
+export type NativeFlowRow = {
+	header?: string
+	title: string
+	description?: string
+	id: string
+}
+
+export type NativeFlowSection = {
+	title: string
+	highlight_label?: string
+	rows: NativeFlowRow[]
+}
+
+export type RegularButton =
+	| {
+			text: string
+			id: string
+	  }
+	| {
+			text: string
+			sections: NativeFlowSection[]
+	  }
+	| proto.Message.ButtonsMessage.IButton
+
+export type NativeFlowButton =
+	| {
+			text: string
+			id: string
+			icon?: string
+	  }
+	| {
+			text: string
+			call: string
+			icon?: string
+	  }
+	| {
+			text: string
+			copy: string
+			id?: string
+			icon?: string
+	  }
+	| {
+			text: string
+			url: string
+			merchantUrl?: string
+			useWebview?: boolean
+			icon?: string
+	  }
+	| {
+			text: string
+			sections: NativeFlowSection[]
+			icon?: string
+	  }
+	| proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton
+
+export type ListRow = {
+	title: string
+	description?: string
+	rowId?: string
+	id?: string
+}
+
+export type ListSection = {
+	title?: string
+	rows: ListRow[]
+}
+
+export type HydratedTemplateButtonOption =
+	| {
+			text: string
+			id: string
+			index?: number
+	  }
+	| {
+			text: string
+			url: string
+			index?: number
+			webviewPresentation?: proto.HydratedTemplateButton.HydratedURLButton.WebviewPresentationType
+	  }
+	| {
+			text: string
+			call: string
+			index?: number
+	  }
+	| proto.IHydratedTemplateButton
+
+export type InteractiveCard = {
+	title?: string
+	subtitle?: string
+	caption?: string
+	text?: string
+	body?: string
+	footer?: string
+	audioFooter?: WAMediaUpload
+	optionText?: string
+	optionTitle?: string
+	offerText?: string
+	offerCode?: string
+	offerUrl?: string
+	offerExpiration?: number | Date
+	nativeFlow: NativeFlowButton[]
+	image?: WAMediaUpload
+	video?: WAMediaUpload
+	document?: WAMediaUpload
+	mimetype?: string
+	fileName?: string
+	gifPlayback?: boolean
+	location?: WALocationMessage
+	product?: WASendableProduct
+	businessOwnerJid?: string
+}
+
+export type FlowReplyInfo = {
+	text?: string
+	format?: proto.Message.InteractiveResponseMessage.Body.Format | number
+	name: string
+	paramsJson: string
+	version?: number
+}
+
+export type RichResponseCodeBlock = {
+	highlightType?: proto.AIRichResponseCodeMetadata.AIRichResponseCodeHighlightType | number
+	codeContent: string
+}
+
+export type RichResponseTableRow = {
+	isHeading?: boolean
+	items: string[]
+}
+
+export type RichResponseSubMessageInput =
+	| { text: string }
+	| { language?: string; code: RichResponseCodeBlock[] }
+	| { title?: string; table: RichResponseTableRow[] }
+	| proto.IAIRichResponseSubMessage
+
+export type RichResponseInlineLink = {
+	text: string
+	title?: string
+	url: string
+}
+
 export type AnyRegularMessageContent = (
 	| ({
 			text: string
@@ -236,6 +397,120 @@ export type AnyRegularMessageContent = (
 	  } & Mentionable &
 			Contextable &
 			Editable)
+	| ({
+			buttons: RegularButton[]
+			text?: string
+			caption?: string
+			title?: string
+			footer?: string
+			headerType?: proto.Message.ButtonsMessage.HeaderType
+			image?: WAMediaUpload
+			video?: WAMediaUpload
+			document?: WAMediaUpload
+			mimetype?: string
+			fileName?: string
+			gifPlayback?: boolean
+			location?: WALocationMessage
+	  } & Mentionable &
+			Contextable)
+	| ({
+			sections: ListSection[]
+			buttonText?: string
+			title?: string
+			text?: string
+			description?: string
+			footer?: string
+			listType?: proto.Message.ListMessage.ListType
+	  } & Mentionable &
+			Contextable)
+	| ({
+			nativeFlow: NativeFlowButton[]
+			title?: string
+			subtitle?: string
+			text?: string
+			caption?: string
+			body?: string
+			footer?: string
+			audioFooter?: WAMediaUpload
+			optionText?: string
+			optionTitle?: string
+			offerText?: string
+			offerCode?: string
+			offerUrl?: string
+			offerExpiration?: number | Date
+			interactiveAsTemplate?: boolean
+			image?: WAMediaUpload
+			video?: WAMediaUpload
+			document?: WAMediaUpload
+			mimetype?: string
+			fileName?: string
+			gifPlayback?: boolean
+			location?: WALocationMessage
+			product?: WASendableProduct
+			businessOwnerJid?: string
+	  } & Mentionable &
+			Contextable)
+	| ({
+			cards: InteractiveCard[]
+			title?: string
+			subtitle?: string
+			text?: string
+			caption?: string
+			body?: string
+			footer?: string
+			audioFooter?: WAMediaUpload
+			carouselCardType?: proto.Message.InteractiveMessage.CarouselMessage.CarouselCardType
+			interactiveAsTemplate?: boolean
+	  } & Mentionable &
+			Contextable)
+	| ({
+			templateButtons: HydratedTemplateButtonOption[]
+			title?: string
+			text?: string
+			caption?: string
+			footer?: string
+			templateId?: string
+			image?: WAMediaUpload
+			video?: WAMediaUpload
+			document?: WAMediaUpload
+			mimetype?: string
+			fileName?: string
+			gifPlayback?: boolean
+			location?: WALocationMessage
+	  } & Mentionable &
+			Contextable)
+	| ({
+			flowReply: FlowReplyInfo
+	  } & Contextable)
+	| ({
+			richResponse: RichResponseSubMessageInput[]
+			disclaimerText?: string
+			submessages?: proto.IAIRichResponseSubMessage[]
+	  } & Contextable)
+	| ({
+			code: string
+			language?: string
+			disclaimerText?: string
+			headerText?: string
+			contentText?: string
+			footerText?: string
+	  } & Contextable)
+	| ({
+			table: string[][]
+			title?: string
+			noHeading?: boolean
+			disclaimerText?: string
+			headerText?: string
+			contentText?: string
+			footerText?: string
+	  } & Contextable)
+	| ({
+			links: RichResponseInlineLink[]
+			disclaimerText?: string
+			headerText?: string
+			contentText?: string
+			footerText?: string
+	  } & Contextable)
 	| AnyMediaMessageContent
 	| { event: EventMessageOptions }
 	| ({
@@ -281,10 +556,38 @@ export type AnyRegularMessageContent = (
 			body?: string
 			footer?: string
 	  }
+	| {
+			paymentInviteServiceType: proto.Message.PaymentInviteMessage.ServiceType | number
+			expiryTimestamp?: number
+	  }
+	| {
+			requestPaymentFrom: string
+			text?: string
+			amount1000?: number
+			currencyCode?: string
+			expiryTimestamp?: number
+	  }
+	| {
+			orderText: string
+			thumbnail?: Buffer
+			orderTitle?: string
+			itemCount?: number
+			sellerJid?: string
+			token?: string
+			totalAmount1000?: number
+			totalCurrencyCode?: string
+	  }
+	| {
+			invoiceNote: string
+			image?: WAMediaUpload
+	  }
+	| (proto.IMessage & {
+			raw: true
+	  })
 	| SharePhoneNumber
 	| RequestPhoneNumber
 ) &
-	ViewOnce
+	MessageWrapperOptions
 
 export type AnyMessageContent =
 	| AnyRegularMessageContent

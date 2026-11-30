@@ -59,6 +59,7 @@ import {
 	isJidGroup,
 	isJidMetaAI,
 	isJidNewsletter,
+	isJidStatusBroadcast,
 	isLidUser,
 	isPnUser,
 	jidDecode,
@@ -70,6 +71,93 @@ import {
 } from '../WABinary'
 import { USyncQuery, USyncUser } from '../WAUSync'
 import { makeNewsletterSocket } from './newsletter'
+
+const SINGLE_NATIVE_FLOW_NAMES = new Set(['mpm', 'galaxy_message', 'payment_info', 'review_and_pay'])
+
+export const buildBizNode = (normalizedMessage: proto.IMessage | undefined): BinaryNode | undefined => {
+	if (!normalizedMessage) {
+		return undefined
+	}
+
+	const interactive =
+		normalizedMessage.interactiveMessage || normalizedMessage.templateMessage?.interactiveMessageTemplate
+	if (interactive?.nativeFlowMessage || interactive?.carouselMessage) {
+		let flowName = 'mixed'
+		const buttons = interactive.nativeFlowMessage?.buttons
+		if (buttons?.length === 1) {
+			const firstName = buttons[0]?.name
+			if (firstName && SINGLE_NATIVE_FLOW_NAMES.has(firstName)) {
+				flowName = firstName
+			}
+		}
+
+		return {
+			tag: 'biz',
+			attrs: {},
+			content: [
+				{
+					tag: 'interactive',
+					attrs: { type: 'native_flow', v: '1' },
+					content: [
+						{
+							tag: 'native_flow',
+							attrs: { v: '9', name: flowName }
+						}
+					]
+				}
+			]
+		}
+	}
+
+	if (normalizedMessage.buttonsMessage) {
+		return {
+			tag: 'biz',
+			attrs: {},
+			content: [
+				{
+					tag: 'interactive',
+					attrs: { type: 'native_flow', v: '1' },
+					content: [
+						{
+							tag: 'native_flow',
+							attrs: { v: '9', name: 'mixed' }
+						}
+					]
+				}
+			]
+		}
+	}
+
+	if (normalizedMessage.listMessage) {
+		const listType =
+			normalizedMessage.listMessage.listType === proto.Message.ListMessage.ListType.PRODUCT_LIST
+				? 'product_list'
+				: 'single_select'
+		return {
+			tag: 'biz',
+			attrs: {},
+			content: [
+				{
+					tag: 'list',
+					attrs: { v: '2', type: listType }
+				}
+			]
+		}
+	}
+
+	if (
+		normalizedMessage.templateMessage?.hydratedTemplate ||
+		normalizedMessage.templateMessage?.hydratedFourRowTemplate ||
+		normalizedMessage.templateMessage?.fourRowTemplate
+	) {
+		return {
+			tag: 'biz',
+			attrs: {}
+		}
+	}
+
+	return undefined
+}
 
 export const makeMessagesSocket = (config: SocketConfig) => {
 	const {
@@ -632,6 +720,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		const isRetryResend = Boolean(participant?.jid)
 		let shouldIncludeDeviceIdentity = isRetryResend
 		const statusJid = 'status@broadcast'
+		const normalizedMessage = normalizeMessageContent(message)
 
 		const { user, server } = jidDecode(jid)!
 		const isGroup = server === 'g.us'
@@ -707,7 +796,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				return
 			}
 
-			if (normalizeMessageContent(message)?.pinInChatMessage || normalizeMessageContent(message)?.reactionMessage) {
+			if (normalizedMessage?.pinInChatMessage || normalizedMessage?.reactionMessage) {
 				extraAttrs['decrypt-fail'] = 'hide' // todo: expand for reactions and other types
 			}
 
@@ -837,28 +926,25 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				}
 
 				if (!isRetryResend) {
-					const targetUserServer = isLid ? 'lid' : 's.whatsapp.net'
-					devices.push({
-						user,
-						device: 0,
-						jid: jidEncode(user, targetUserServer, 0) // rajeh, todo: this entire logic is convoluted and weird.
-					})
-
-					if (user !== ownUser) {
-						const ownUserServer = isLid ? 'lid' : 's.whatsapp.net'
-						const ownUserForAddressing = isLid && meLid ? jidDecode(meLid)!.user : jidDecode(meId)!.user
-
+					if (additionalAttributes?.['category'] === 'peer') {
+						const targetUserServer = isLid ? 'lid' : 's.whatsapp.net'
 						devices.push({
-							user: ownUserForAddressing,
+							user,
 							device: 0,
-							jid: jidEncode(ownUserForAddressing, ownUserServer, 0)
+							jid: jidEncode(user, targetUserServer, 0)
 						})
-					}
 
-					if (additionalAttributes?.['category'] !== 'peer') {
-						// Clear placeholders and enumerate actual devices
-						devices.length = 0
+						if (user !== ownUser) {
+							const ownUserServer = isLid ? 'lid' : 's.whatsapp.net'
+							const ownUserForAddressing = isLid && meLid ? jidDecode(meLid)!.user : jidDecode(meId)!.user
 
+							devices.push({
+								user: ownUserForAddressing,
+								device: 0,
+								jid: jidEncode(ownUserForAddressing, ownUserServer, 0)
+							})
+						}
+					} else {
 						// Use conversation-appropriate sender identity
 						const senderIdentity =
 							isLid && meLid
@@ -869,13 +955,15 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 						const sessionDevices = await getUSyncDevices([senderIdentity, jid], true, false)
 						devices.push(...sessionDevices)
 
-						logger.debug(
-							{
-								deviceCount: devices.length,
-								devices: devices.map(d => `${d.user}:${d.device}@${jidDecode(d.jid)?.server}`)
-							},
-							'Device enumeration complete with unified addressing'
-						)
+						if (logger.level === 'debug' || logger.level === 'trace') {
+							logger.debug(
+								{
+									deviceCount: devices.length,
+									devices: devices.map(d => `${d.user}:${d.device}@${jidDecode(d.jid)?.server}`)
+								},
+								'Device enumeration complete with unified addressing'
+							)
+						}
 					}
 				}
 
@@ -1002,7 +1090,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				attrs: {
 					id: msgId,
 					to: destinationJid,
-					type: getMessageType(message),
+					type: getMessageType(message, normalizedMessage),
 					...(additionalAttributes || {})
 				},
 				content: binaryNodeContent
@@ -1093,6 +1181,27 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				})
 			}
 
+			if (!isNewsletter && !isRetryResend) {
+				const hasBizNode =
+					additionalNodes?.some(node => node.tag === 'biz') || binaryNodeContent.some(node => node.tag === 'biz')
+				if (!hasBizNode) {
+					const bizNode = buildBizNode(normalizedMessage)
+					if (bizNode) {
+						;(stanza.content as BinaryNode[]).push(bizNode)
+					}
+				}
+
+				const hasBotMetadata = Boolean(message.messageContextInfo?.botMetadata?.botMessageOriginMetadata)
+				const hasBotNode =
+					additionalNodes?.some(node => node.tag === 'bot') || binaryNodeContent.some(node => node.tag === 'bot')
+				if (!isGroupOrStatus && hasBotMetadata && !hasBotNode) {
+					;(stanza.content as BinaryNode[]).push({
+						tag: 'bot',
+						attrs: { biz_bot: '1' }
+					})
+				}
+			}
+
 			if (additionalNodes && additionalNodes.length > 0) {
 				;(stanza.content as BinaryNode[]).push(...additionalNodes)
 			}
@@ -1103,7 +1212,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
 			// Fire-and-forget: issue our token to the contact AFTER message send.
 			// WA Web skips protocol messages and PSA/bot contacts (TcTokenChatAction: isRegularUser)
-			const isProtocolMsg = !!normalizeMessageContent(message)?.protocolMessage
+			const isProtocolMsg = !!normalizedMessage?.protocolMessage
 			const isBotOrPSA = destinationJid === PSA_WID || isJidBot(destinationJid) || isJidMetaAI(destinationJid)
 			if (
 				is1on1Send &&
@@ -1156,8 +1265,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		return msgId
 	}
 
-	const getMessageType = (message: proto.IMessage) => {
-		const normalizedMessage = normalizeMessageContent(message)
+	const getMessageType = (message: proto.IMessage, normalizedMessage = normalizeMessageContent(message)) => {
 		if (!normalizedMessage) return 'text'
 
 		if (normalizedMessage.reactionMessage || normalizedMessage.encReactionMessage) {
@@ -1410,6 +1518,21 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 							event_type: 'creation'
 						}
 					} as BinaryNode)
+				}
+
+				if (
+					'ai' in content &&
+					!!content.ai &&
+					!isJidGroup(jid) &&
+					!isJidNewsletter(jid) &&
+					!isJidStatusBroadcast(jid)
+				) {
+					additionalNodes.push({
+						tag: 'bot',
+						attrs: {
+							biz_bot: '1'
+						}
+					})
 				}
 
 				await relayMessage(jid, fullMsg.message!, {

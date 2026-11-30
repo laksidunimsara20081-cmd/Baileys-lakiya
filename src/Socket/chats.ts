@@ -102,6 +102,30 @@ export const makeChatsSocket = (config: SocketConfig) => {
 
 	const getLIDForPN = signalRepository.lidMapping.getLIDForPN.bind(signalRepository.lidMapping)
 
+	const findUserId = async (id: string): Promise<{ phoneNumber: string | undefined; lid: string | undefined }> => {
+		const normalized = jidNormalizedUser(id)
+		if (isLidUser(normalized) || isHostedLidUser(normalized)) {
+			const pn = await signalRepository.lidMapping.getPNForLID(normalized)
+			return {
+				phoneNumber: pn ? jidNormalizedUser(pn) : undefined,
+				lid: normalized
+			}
+		}
+
+		if (isPnUser(normalized) || isHostedPnUser(normalized)) {
+			const lid = await getLIDForPN(normalized)
+			return {
+				phoneNumber: normalized,
+				lid: lid ? jidNormalizedUser(lid) : undefined
+			}
+		}
+
+		return {
+			phoneNumber: undefined,
+			lid: undefined
+		}
+	}
+
 	let privacySettings: { [_: string]: string } | undefined
 
 	/** Server-assigned AB props for protocol behavior. */
@@ -1528,6 +1552,7 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		removeMessageLabel,
 		star,
 		addOrEditQuickReply,
-		removeQuickReply
+		removeQuickReply,
+		findUserId
 	}
 }
