@@ -28,15 +28,15 @@ describe('Android companion browser support', () => {
 		expect(getPlatformId('Chrome')).toBe(String(proto.DeviceProps.PlatformType.CHROME))
 	})
 
-	it('configures Android UserAgent and ANDROID_PHONE DeviceProps for Browsers.android', () => {
+	it('configures WEB UserAgent with webInfo and ANDROID_PHONE DeviceProps for Browsers.android', () => {
 		const config = {
 			...DEFAULT_CONNECTION_CONFIG,
 			browser: Browsers.android('Lakiya-MD')
 		}
 		const payload = generateRegistrationNode(createCreds(), config)
 
-		expect(payload.userAgent?.platform).toBe(proto.ClientPayload.UserAgent.Platform.ANDROID)
-		expect(payload.webInfo).toBeFalsy()
+		expect(payload.userAgent?.platform).toBe(proto.ClientPayload.UserAgent.Platform.WEB)
+		expect(payload.webInfo).toBeTruthy()
 
 		const deviceProps = proto.DeviceProps.decode(payload.devicePairingData!.deviceProps!)
 		expect(deviceProps.os).toBe('Lakiya-MD')
@@ -50,8 +50,8 @@ describe('Android companion browser support', () => {
 		}
 		const payload = generateRegistrationNode(createCreds(), config)
 
-		expect(payload.userAgent?.platform).toBe(proto.ClientPayload.UserAgent.Platform.ANDROID)
-		expect(payload.webInfo).toBeFalsy()
+		expect(payload.userAgent?.platform).toBe(proto.ClientPayload.UserAgent.Platform.WEB)
+		expect(payload.webInfo).toBeTruthy()
 
 		const deviceProps = proto.DeviceProps.decode(payload.devicePairingData!.deviceProps!)
 		expect(deviceProps.platformType).toBe(proto.DeviceProps.PlatformType.ANDROID_PHONE)
