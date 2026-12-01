@@ -77,10 +77,12 @@ export class MessageRetryManager {
 	})
 	private messageKeyIndex = new Map<string, string>()
 	private sessionRecreateHistory = new LRUCache<string, number>({
+		max: 1024,
 		ttl: RECREATE_SESSION_TIMEOUT * 2,
 		ttlAutopurge: true
 	})
 	private retryCounters = new LRUCache<string, number>({
+		max: 2048,
 		ttl: 15 * 60 * 1000,
 		ttlAutopurge: true,
 		updateAgeOnGet: true
@@ -310,7 +312,7 @@ export class MessageRetryManager {
 
 	hasSameBaseKey(addr: string, msgId: string, baseKey: Uint8Array): boolean {
 		const stored = this.baseKeys.get(`${addr}:${msgId}`)
-		if (!stored || stored.length !== baseKey.length) {
+		if (stored?.length !== baseKey.length) {
 			return false
 		}
 

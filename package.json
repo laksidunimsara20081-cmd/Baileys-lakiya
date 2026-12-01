@@ -1,18 +1,25 @@
 {
-  "name": "baileys",
+  "name": "lakiya-md",
   "type": "module",
   "version": "7.0.0-rc14",
-  "description": "A WebSockets library for interacting with WhatsApp Web",
+  "description": "Lakiya Baileys — High-speed, low-memory, Anti-Ban hardened WhatsApp WebSocket API built on Baileys v7 by Mr lakiya",
   "keywords": [
+    "lakiya-md",
+    "lakiya-baileys",
     "whatsapp",
+    "whatsapp-web",
+    "whatsapp-bot",
+    "baileys",
+    "antiband",
     "automation"
   ],
-  "homepage": "https://github.com/WhiskeySockets/Baileys/",
+  "homepage": "https://github.com/laksidunimsara20081-cmd/Baileys-lakiya",
   "repository": {
-    "url": "git@github.com:WhiskeySockets/Baileys.git"
+    "type": "git",
+    "url": "https://github.com/laksidunimsara20081-cmd/Baileys-lakiya.git"
   },
   "license": "MIT",
-  "author": "Rajeh Taher",
+  "author": "Mr lakiya",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "exports": {

@@ -1,6 +1,7 @@
 import { proto } from '../../WAProto/index.js'
 import { makeLibSignalRepository } from '../Signal/libsignal'
 import type { AuthenticationState, SocketConfig, WAVersion } from '../Types'
+import { DEFAULT_ANTI_BAN_CONFIG } from '../Utils/anti-ban'
 import { Browsers } from '../Utils/browser-utils'
 import logger from '../Utils/logger'
 
@@ -92,7 +93,13 @@ export const DEFAULT_CONNECTION_CONFIG: SocketConfig = {
 	countryCode: 'US',
 	getMessage: async () => undefined,
 	cachedGroupMetadata: async () => undefined,
-	makeSignalRepository: makeLibSignalRepository
+	makeSignalRepository: makeLibSignalRepository,
+	performanceMode: 'balanced',
+	dedupTTL: 30_000,
+	dedupMax: 2000,
+	groupMetadataCacheTTL: 300_000,
+	disableStickyRouting: false,
+	antiBan: DEFAULT_ANTI_BAN_CONFIG
 }
 
 export const MEDIA_PATH_MAP: { [T in MediaType]?: string } = {

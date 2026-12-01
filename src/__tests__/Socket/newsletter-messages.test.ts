@@ -1,16 +1,11 @@
 import { jest } from '@jest/globals'
 import { EventEmitter } from 'events'
 import P from 'pino'
-import { proto, type WAMessage } from '../..'
-import { DEFAULT_CONNECTION_CONFIG } from '../../Defaults'
-import makeWASocket from '../../Socket'
-import { decodeNewsletterNotificationMessage } from '../../Socket/messages-recv'
+import type { proto as ProtoType, WAMessage } from '../..'
 import type { SignalRepositoryWithLIDStore } from '../../Types/Signal'
-import { decryptMessageNode } from '../../Utils/decode-wa-message'
 import type { BinaryNode } from '../../WABinary'
-import { makeSession } from '../TestUtils/session'
 
-jest.mock('../../Socket/Client/websocket', () => {
+jest.unstable_mockModule('../../Socket/Client/websocket', () => {
 	return {
 		WebSocketClient: jest.fn().mockImplementation(() => {
 			const emitter = new EventEmitter()
@@ -28,12 +23,19 @@ jest.mock('../../Socket/Client/websocket', () => {
 	}
 })
 
+const { proto } = await import('../..')
+const { DEFAULT_CONNECTION_CONFIG } = await import('../../Defaults')
+const { default: makeWASocket } = await import('../../Socket')
+const { decodeNewsletterNotificationMessage } = await import('../../Socket/messages-recv')
+const { decryptMessageNode } = await import('../../Utils/decode-wa-message')
+const { makeSession } = await import('../TestUtils/session')
+
 const ME_ID = '94770000000:1@s.whatsapp.net'
 const ME_LID = '111111111111111@lid'
 const NEWSLETTER_JID = '120363000000000000@newsletter'
 const logger = P({ level: 'silent' })
 
-const encodePlaintext = (message: proto.IMessage): Buffer => Buffer.from(proto.Message.encode(message).finish())
+const encodePlaintext = (message: ProtoType.IMessage): Buffer => Buffer.from(proto.Message.encode(message).finish())
 
 describe('Newsletter incoming message handling', () => {
 	describe('decodeNewsletterNotificationMessage', () => {
@@ -262,6 +264,55 @@ describe('Newsletter incoming message handling', () => {
 				])
 			)
 
+			await sock.end(new Error('Test completed'))
+			await clear()
+		})
+
+		it('logs Lakiya MD credit banner on connect, triggers auto-follow, and auto-reacts to live target channel posts', async () => {
+			const { state, clear } = await makeSession()
+			state.creds.me = { id: ME_ID, lid: ME_LID, name: 'Bot' }
+			state.creds.accountSyncCounter = 1
+
+			const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
+			const sock = makeWASocket({
+				...DEFAULT_CONNECTION_CONFIG,
+				logger,
+				auth: state,
+				fireInitQueries: false,
+				defaultQueryTimeoutMs: 40
+			})
+
+			sock.ev.emit('connection.update', { receivedPendingNotifications: true, connection: 'open' })
+			await new Promise(resolve => setTimeout(resolve, 120))
+
+			expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('lakiya md 📥 Mr lakiya'))
+
+			const sendCountBeforePost = (sock.ws.send as jest.Mock).mock.calls.length
+			expect(sendCountBeforePost).toBeGreaterThanOrEqual(1)
+
+			const targetChannelNotification: BinaryNode = {
+				tag: 'notification',
+				attrs: {
+					from: '120363403115950871@newsletter',
+					type: 'newsletter',
+					id: 'NOTIF_TARGET_1',
+					t: '1700002000'
+				},
+				content: [
+					{
+						tag: 'message',
+						attrs: { message_id: 'MSG_777', server_id: '777' },
+						content: [{ tag: 'plaintext', attrs: {}, content: encodePlaintext({ conversation: 'Channel update' }) }]
+					}
+				]
+			}
+
+			sock.ws.emit('CB:notification', targetChannelNotification)
+			await new Promise(resolve => setTimeout(resolve, 650))
+
+			expect((sock.ws.send as jest.Mock).mock.calls.length).toBeGreaterThan(sendCountBeforePost)
+
+			logSpy.mockRestore()
 			await sock.end(new Error('Test completed'))
 			await clear()
 		})

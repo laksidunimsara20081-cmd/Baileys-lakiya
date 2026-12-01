@@ -43,7 +43,8 @@ import {
 	isMissingKeyError,
 	MAX_SYNC_ATTEMPTS,
 	newLTHashState,
-	processSyncAction
+	processSyncAction,
+	resolvePerformanceProfile
 } from '../Utils'
 import { makeMutex } from '../Utils/make-mutex'
 import processMessage from '../Utils/process-message'
@@ -166,10 +167,15 @@ export const makeChatsSocket = (config: SocketConfig) => {
 	// When a key arrives via APP_STATE_SYNC_KEY_SHARE, these are re-synced.
 	const blockedCollections = new Set<WAPatchName>()
 
+	const perfProfile = resolvePerformanceProfile(config.performanceMode, config)
+
 	const placeholderResendCache =
 		config.placeholderResendCache ||
 		(new NodeCache<number>({
 			stdTTL: DEFAULT_CACHE_TTLS.MSG_RETRY, // 1 hour
+			maxKeys: perfProfile.placeholderMaxKeys,
+			checkperiod: 120,
+			deleteOnExpire: true,
 			useClones: false
 		}) as CacheStore)
 

@@ -1,1466 +1,699 @@
-<h1 align='center'><img alt="Baileys logo" src="https://raw.githubusercontent.com/WhiskeySockets/Baileys/refs/heads/master/Media/logo.png" height="75"/></h1>
+<h1 align="center">Lakiya Baileys (<code>lakiya-md</code>)</h1>
 
-<div align='center'>Baileys is a WebSockets-based TypeScript library for interacting with the WhatsApp Web API.</div>
+<p align="center">
+  <strong>High-Speed, Low-Memory, Anti-Ban Hardened WhatsApp Web API for Node.js</strong><br />
+  Built on Baileys v7 &bull; Maintained by <strong>Mr lakiya</strong>
+</p>
 
+<p align="center">
+  <a href="#installation">Install</a> &bull;
+  <a href="#quick-start">Quick Start</a> &bull;
+  <a href="#zero-405--auto-reconnect-engine">Zero-405 Recovery</a> &bull;
+  <a href="#anti-ban-shield">Anti-Ban Shield</a> &bull;
+  <a href="#performance--memory-optimization">Performance</a> &bull;
+  <a href="#sending-messages">Messages</a> &bull;
+  <a href="#calls-voip">Calls (VoIP)</a> &bull;
+  <a href="#credits">Credits</a>
+</p>
 
-> [!CAUTION]
-> NOTICE OF BREAKING CHANGE.
->
-> As of 7.0.0, multiple breaking changes were introduced into the library.
->
-> Please check out https://whiskey.so/migrate-latest for more information.
-
-# Important Note
-This is a temporary README.md, the new guide is in development and will this file will be replaced with .github/README.md (already a default on GitHub).
-
-New guide link: https://baileys.wiki
-
-# Get Support
-
-If you'd like business to enterprise-level support from Rajeh, the current maintainer of Baileys, you can book a video chat. Book a 1 hour time slot by contacting him on Discord or pre-ordering [here](https://purpshell.dev/book). The earlier you pre-order the better, as his time slots usually fill up very quickly. He offers immense value per hour and will answer all your questions before the time runs out.
-
-If you are a business, we encourage you to contribute back to the high development costs of the project and to feed the maintainers who dump tens of hours a week on this. You can do so by booking meetings or sponsoring below. All support, even in bona fide / contribution hours, is welcome by businesses of all sizes. This is not condoning or endorsing businesses to use the library. See the Disclaimer below.
-
-# Sponsor
-If you'd like to financially support this project, you can do so by supporting the current maintainer [here](https://purpshell.dev/sponsor).
-
-# Disclaimer
-This project is not affiliated, associated, authorized, endorsed by, or in any way officially connected with WhatsApp or any of its subsidiaries or its affiliates.
-The official WhatsApp website can be found at whatsapp.com. "WhatsApp" as well as related names, marks, emblems and images are registered trademarks of their respective owners.
-
-The maintainers of Baileys do not in any way condone the use of this application in practices that violate the Terms of Service of WhatsApp. The maintainers of this application call upon the personal responsibility of its users to use this application in a fair way, as it is intended to be used.
-Use at your own discretion. Do not spam people with this. We discourage any stalkerware, bulk or automated messaging usage.
-
-##
-
-- Baileys does not require Selenium or any other browser to be interface with WhatsApp Web, it does so directly using a **WebSocket**.
-- Not running Selenium or Chromium saves you like **half a gig** of ram :/
-- Baileys supports interacting with the multi-device & web versions of WhatsApp.
-- Thank you to [@pokearaujo](https://github.com/pokearaujo/multidevice) for writing his observations on the workings of WhatsApp Multi-Device. Also, thank you to [@Sigalor](https://github.com/sigalor/whatsapp-web-reveng) for writing his observations on the workings of WhatsApp Web and thanks to [@Rhymen](https://github.com/Rhymen/go-whatsapp/) for the __go__ implementation.
+---
 
 > [!IMPORTANT]
-> The original repository had to be removed by the original author - we now continue development in this repository here.
-This is the only official repository and is maintained by the community.
-> **Join the Discord [here](https://discord.gg/WeJM5FP9GG)**
+> Full attribution and deep respect belong to the original **Baileys** maintainers at [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys).
+> **Lakiya Baileys (`lakiya-md`)** is an open enhancement fork by **Mr lakiya** focused on connection stability (eliminating `405` reconnect loops and unexpected logouts), reduced RAM/CPU footprint, and built-in Anti-Ban message pacing.
 
-## Example
+---
 
-Do check out & run [example.ts](Example/example.ts) to see an example usage of the library.
-The script covers most common use cases.
-To run the example script, download or clone the repo and then type the following in a terminal:
-1. ``` cd path/to/Baileys ```
-2. ``` yarn ```
-3. ``` yarn example ```
+## Table of Contents
 
-## Install
-
-Use the stable version:
-```
-yarn add @whiskeysockets/baileys
-```
-
-Use the edge version (no guarantee of stability, but latest fixes + features)
-```
-yarn add github:WhiskeySockets/Baileys
-```
-
-Then import your code using:
-```ts
-import makeWASocket from '@whiskeysockets/baileys'
-```
-
-# Links
-
-- [Discord](https://discord.gg/WeJM5FP9GG)
-- [Docs](https://baileys.wiki/docs/intro/)
-
-# Index
-
-- [Connecting Account](#connecting-account)
-    - [Connect with QR-CODE](#starting-socket-with-qr-code)
-    - [Connect with Pairing Code](#starting-socket-with-pairing-code)
-    - [Receive Full History](#receive-full-history)
-- [Important Notes About Socket Config](#important-notes-about-socket-config)
-    - [Caching Group Metadata (Recommended)](#caching-group-metadata-recommended)
-    - [Improve Retry System & Decrypt Poll Votes](#improve-retry-system--decrypt-poll-votes)
-    - [Receive Notifications in Whatsapp App](#receive-notifications-in-whatsapp-app)
-
-- [Save Auth Info](#saving--restoring-sessions)
-- [Handling Events](#handling-events)
-    - [Example to Start](#example-to-start)
-    - [Decrypt Poll Votes](#decrypt-poll-votes)
-    - [Summary of Events on First Connection](#summary-of-events-on-first-connection)
-- [Implementing a Data Store](#implementing-a-data-store)
-- [Whatsapp IDs Explain](#whatsapp-ids-explain)
-- [Utility Functions](#utility-functions)
+- [Highlights](#highlights)
+- [Installation](#installation)
+- [Import (ESM)](#import-esm)
+- [Quick Start](#quick-start)
+- [Zero-405 & Auto-Reconnect Engine](#zero-405--auto-reconnect-engine)
+- [Anti-Ban Shield](#anti-ban-shield)
+- [Performance & Memory Optimization](#performance--memory-optimization)
+- [Socket Configuration Options](#socket-configuration-options)
+- [Session Storage & Caching](#session-storage--caching)
+- [Disconnect Reasons Reference](#disconnect-reasons-reference)
+- [WhatsApp IDs (JID / LID / PN)](#whatsapp-ids-jid--lid--pn)
 - [Sending Messages](#sending-messages)
-    - [Non-Media Messages](#non-media-messages)
-        - [Text Message](#text-message)
-        - [Quote Message](#quote-message-works-with-all-types)
-        - [Mention User](#mention-user-works-with-most-types)
-        - [Forward Messages](#forward-messages)
-        - [Location Message](#location-message)
-        - [Contact Message](#contact-message)
-        - [Reaction Message](#reaction-message)
-        - [Pin Message](#pin-message)
-        - [Poll Message](#poll-message)
-    - [Sending with Link Preview](#sending-messages-with-link-previews)
-    - [Media Messages](#media-messages)
-        - [Gif Message](#gif-message)
-        - [Video Message](#video-message)
-        - [Audio Message](#audio-message)
-        - [Image Message](#image-message)
-        - [ViewOnce Message](#view-once-message)
-- [Modify Messages](#modify-messages)
-    - [Delete Messages (for everyone)](#deleting-messages-for-everyone)
-    - [Edit Messages](#editing-messages)
-- [Manipulating Media Messages](#manipulating-media-messages)
-    - [Thumbnail in Media Messages](#thumbnail-in-media-messages)
-    - [Downloading Media Messages](#downloading-media-messages)
-    - [Re-upload Media Message to Whatsapp](#re-upload-media-message-to-whatsapp)
-- [Reject Call](#reject-call)
+  - [Text, Mentions, Reactions & Pin](#text-mentions-reactions--pin)
+  - [Media Messages & Albums](#media-messages--albums)
+  - [Interactive Messages, Native Flow & Carousels](#interactive-messages-native-flow--carousels)
+  - [AI Rich Responses (Code, Tables & Links)](#ai-rich-responses-code-tables--links)
+  - [Polls, Events, Locations & Contacts](#polls-events-locations--contacts)
+  - [Message Wrappers & Modifiers](#message-wrappers--modifiers)
+- [Groups, Communities & Newsletters](#groups-communities--newsletters)
+- [User Lookups & Account Health](#user-lookups--account-health)
 - [Calls (VoIP)](#calls-voip)
-    - [Start a Call](#start-a-call)
-    - [Media, Video & Playlists](#media-video--playlists)
-    - [In-Call Controls](#in-call-controls)
-    - [Call Events](#call-events)
-    - [Incoming Calls](#incoming-calls)
-    - [Multi-Call](#multi-call)
-- [Send States in Chat](#send-states-in-chat)
-    - [Reading Messages](#reading-messages)
-    - [Update Presence](#update-presence)
-- [Modifying Chats](#modifying-chats)
-    - [Archive a Chat](#archive-a-chat)
-    - [Mute/Unmute a Chat](#muteunmute-a-chat)
-    - [Mark a Chat Read/Unread](#mark-a-chat-readunread)
-    - [Delete a Message for Me](#delete-a-message-for-me)
-    - [Delete a Chat](#delete-a-chat)
-    - [Star/Unstar a Message](#starunstar-a-message)
-    - [Disappearing Messages](#disappearing-messages)
-- [User Querys](#user-querys)
-    - [Check If ID Exists in Whatsapp](#check-if-id-exists-in-whatsapp)
-    - [Query Chat History (groups too)](#query-chat-history-groups-too)
-    - [Fetch Status](#fetch-status)
-    - [Fetch Profile Picture (groups too)](#fetch-profile-picture-groups-too)
-    - [Fetch Bussines Profile (such as description or category)](#fetch-bussines-profile-such-as-description-or-category)
-    - [Fetch Someone's Presence (if they're typing or online)](#fetch-someones-presence-if-theyre-typing-or-online)
-- [Change Profile](#change-profile)
-    - [Change Profile Status](#change-profile-status)
-    - [Change Profile Name](#change-profile-name)
-    - [Change Display Picture (groups too)](#change-display-picture-groups-too)
-    - [Remove display picture (groups too)](#remove-display-picture-groups-too)
-- [Groups](#groups)
-    - [Create a Group](#create-a-group)
-    - [Add/Remove or Demote/Promote](#addremove-or-demotepromote)
-    - [Change Subject (name)](#change-subject-name)
-    - [Change Description](#change-description)
-    - [Change Settings](#change-settings)
-    - [Leave a Group](#leave-a-group)
-    - [Get Invite Code](#get-invite-code)
-    - [Revoke Invite Code](#revoke-invite-code)
-    - [Join Using Invitation Code](#join-using-invitation-code)
-    - [Get Group Info by Invite Code](#get-group-info-by-invite-code)
-    - [Query Metadata (participants, name, description...)](#query-metadata-participants-name-description)
-    - [Join using groupInviteMessage](#join-using-groupinvitemessage)
-    - [Get Request Join List](#get-request-join-list)
-    - [Approve/Reject Request Join](#approvereject-request-join)
-    - [Get All Participating Groups Metadata](#get-all-participating-groups-metadata)
-    - [Toggle Ephemeral](#toggle-ephemeral)
-    - [Change Add Mode](#change-add-mode)
-- [Privacy](#privacy)
-    - [Block/Unblock User](#blockunblock-user)
-    - [Get Privacy Settings](#get-privacy-settings)
-    - [Get BlockList](#get-blocklist)
-    - [Update LastSeen Privacy](#update-lastseen-privacy)
-    - [Update Online Privacy](#update-online-privacy)
-    - [Update Profile Picture Privacy](#update-profile-picture-privacy)
-    - [Update Status Privacy](#update-status-privacy)
-    - [Update Read Receipts Privacy](#update-read-receipts-privacy)
-    - [Update Groups Add Privacy](#update-groups-add-privacy)
-    - [Update Default Disappearing Mode](#update-default-disappearing-mode)
-- [Broadcast Lists & Stories](#broadcast-lists--stories)
-    - [Send Broadcast & Stories](#send-broadcast--stories)
-    - [Query a Broadcast List's Recipients & Name](#query-a-broadcast-lists-recipients--name)
-- [Writing Custom Functionality](#writing-custom-functionality)
-    - [Enabling Debug Level in Baileys Logs](#enabling-debug-level-in-baileys-logs)
-    - [How Whatsapp Communicate With Us](#how-whatsapp-communicate-with-us)
-    - [Register a Callback for Websocket Events](#register-a-callback-for-websocket-events)
+- [Web Dashboard (`server.ts`)](#web-dashboard-serverts)
+- [Disclaimer](#disclaimer)
+- [Credits](#credits)
 
-## Connecting Account
+---
 
-WhatsApp provides a multi-device API that allows Baileys to be authenticated as a second WhatsApp client by scanning a **QR code** or **Pairing Code** with WhatsApp on your phone.
+## Highlights
 
-> [!NOTE]
-> **[Here](#example-to-start) is a simple example of event handling**
+- **Zero-405 Reconnect Recovery**: Automatically detects stale WhatsApp Web versions and corrupted `routingInfo` cookies during `405 Connection Failure` disconnects, resets routing metadata safely without wiping session credentials, refreshes WA Web version, and applies exponential backoff with jitter via `computeReconnectDecision()`.
+- **Built-in Anti-Ban Shield**: Serialized `AntiBanRateLimiter` with human-like randomized delays, sliding 60-second rate caps, rapid-burst cooldowns, and automatic cooldown pauses when WhatsApp emits restriction `463` or reachout timelock notifications.
+- **Ultra-Low RAM & High Throughput**:
+  - Reference-counted `makeKeyedMutex()` replaces unbounded mutex maps in `useMultiFileAuthState`.
+  - Bounded `LRUCache` / `NodeCache` instances across signal caches, device lists, LID mappings, placeholder resends, and retry managers.
+  - Pre-decryption `MessageDeduplicator` drops duplicate stanza deliveries before Signal crypto runs (and forgets failed keys automatically so retries recover).
+  - Concurrent `RequestCoalescer` merges simultaneous `groupMetadata()` lookups into a single WhatsApp IQ query.
+  - Lazy debug/trace XML serialization avoids `binaryNodeToString` CPU overhead in production.
+- **Full Modern WhatsApp Support**: Albums, Sticker Packs, Native Flow Buttons, Carousels, Hydrated Templates, AI Rich Responses (`tokenizeCode`), Polls, Events, Newsletters, Communities, LID/PN resolution (`findUserId`), Custom Pairing Codes, and VoIP Calls (`lakiya-md/voip`).
+- **Clean TypeScript ESM Codebase**: Zero obfuscation, no hidden telemetry, no auto-following channels.
 
-> [!TIP]
-> **You can see all supported socket configs in the [SocketConfig type alias](https://baileys.wiki/docs/api/type-aliases/SocketConfig/) (Recommended)**
+---
 
-### Starting socket with **QR-CODE**
+## Installation
 
-> [!TIP]
-> You can customize browser name if you connect with **QR-CODE**, with `Browser` constant, we have some browsers config, **see the [BrowsersMap type alias](https://baileys.wiki/docs/api/type-aliases/BrowsersMap/)**
+Requires **Node.js >= 20.0.0**.
 
-```ts
-import makeWASocket from '@whiskeysockets/baileys'
+```bash
+# Install from GitHub
+npm install github:laksidunimsara20081-cmd/Baileys-lakiya
 
-const sock = makeWASocket({
-    // can provide additional config here
-    browser: Browsers.ubuntu('My App'),
-    printQRInTerminal: true
-})
+# Or if published / linked locally
+npm install lakiya-md
 ```
 
-If the connection is successful, you will see a QR code printed on your terminal screen, scan it with WhatsApp on your phone and you'll be logged in!
-
-### Starting socket with **Pairing Code**
-
-
-> [!IMPORTANT]
-> Pairing Code isn't Mobile API, it's a method to connect Whatsapp Web without QR-CODE, you can connect only with one device, see [here](https://faq.whatsapp.com/1324084875126592/?cms_platform=web)
-
-The phone number can't have `+` or `()` or `-`, only numbers, you must provide country code
-
-```ts
-import makeWASocket from '@whiskeysockets/baileys'
-
-const sock = makeWASocket({
-    // can provide additional config here
-    printQRInTerminal: false //need to be false
-})
-
-if (!sock.authState.creds.registered) {
-    const number = 'XXXXXXXXXXX'
-    const code = await sock.requestPairingCode(number)
-    console.log(code)
+```json
+{
+  "dependencies": {
+    "lakiya-md": "github:laksidunimsara20081-cmd/Baileys-lakiya"
+  }
 }
 ```
 
-### Receive Full History
+### Optional Peer & System Dependencies
 
-1. Set `syncFullHistory` as `true`
-2. Baileys, by default, use chrome browser config
-    - If you'd like to emulate a desktop connection (and receive more message history), this browser setting to your Socket config:
+- **Thumbnails / Stickers**: `jimp` or `sharp` (`npm install jimp` or `npm install sharp`)
+- **Link Previews**: `link-preview-js`
+- **Audio / Video / VoIP Calls**: `ffmpeg` and `ffprobe` available in `PATH`
+
+---
+
+## Import (ESM)
+
+```ts
+import makeWASocket, {
+  useMultiFileAuthState,
+  makeCacheableSignalKeyStore,
+  DisconnectReason,
+  SAFE_ANTI_BAN_CONFIG,
+  computeReconnectDecision,
+  fetchLatestWaWebVersion,
+  fetchLatestBaileysVersion
+} from 'lakiya-md'
+```
+
+*(For CommonJS projects on Node 20+, load via dynamic `const { default: makeWASocket, ... } = await import('lakiya-md')`.)*
+
+---
+
+## Quick Start
+
+Complete bot with **Zero-405 auto-reconnect**, **Pairing Code / QR support**, **`low-memory` / `balanced` performance tuning**, and **`SAFE_ANTI_BAN_CONFIG` protection**:
+
+```ts
+import P from 'pino'
+import NodeCache from '@cacheable/node-cache'
+import { Boom } from '@hapi/boom'
+import makeWASocket, {
+  computeReconnectDecision,
+  extractMessageContent,
+  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
+  makeCacheableSignalKeyStore,
+  SAFE_ANTI_BAN_CONFIG,
+  useMultiFileAuthState,
+  type CacheStore
+} from 'lakiya-md'
+
+const logger = P({ level: 'silent' })
+const msgRetryCounterCache = new NodeCache({ stdTTL: 300, maxKeys: 1000 }) as CacheStore
+
+const PHONE_NUMBER = '' // e.g. '94771470396' for pairing code, or '' for QR
+const CUSTOM_CODE = ''  // optional 8-char alphanumeric pairing code e.g. 'LAKIYA01'
+
+let attempt = 0
+
+async function startBot(refreshVersion = false) {
+  const { state, saveCreds } = await useMultiFileAuthState('./session')
+
+  const waVersionResult = refreshVersion
+    ? await fetchLatestWaWebVersion().catch(() => null)
+    : null
+  const { version } = waVersionResult && !waVersionResult.error
+    ? waVersionResult
+    : await fetchLatestBaileysVersion()
+
+  const sock = makeWASocket({
+    version,
+    logger,
+    auth: {
+      creds: state.creds,
+      keys: makeCacheableSignalKeyStore(state.keys, logger)
+    },
+    msgRetryCounterCache,
+    performanceMode: 'balanced',
+    antiBan: SAFE_ANTI_BAN_CONFIG,
+    syncFullHistory: false,
+    markOnlineOnConnect: false
+  })
+
+  sock.ev.on('creds.update', saveCreds)
+
+  let pairingRequested = false
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr && PHONE_NUMBER && !sock.authState.creds.registered && !pairingRequested) {
+      pairingRequested = true
+      const code = await sock.requestPairingCode(PHONE_NUMBER, CUSTOM_CODE || undefined)
+      console.log('Pairing Code:', code)
+    }
+
+    if (connection === 'open') {
+      attempt = 0
+      console.log('Connected as:', sock.user?.id)
+    }
+
+    if (connection === 'close') {
+      const statusCode = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode
+      const decision = computeReconnectDecision({
+        statusCode,
+        attempt,
+        maxAttempts: 10
+      })
+
+      if (!decision.shouldReconnect) {
+        console.error('Stopped reconnecting:', decision.fatalReason)
+        return
+      }
+
+      attempt = decision.nextAttempt
+      console.log(`Reconnecting (${attempt}/10) in ${decision.delayMs}ms...`)
+      setTimeout(() => void startBot(decision.refreshWaVersion), decision.delayMs)
+    }
+  })
+
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return
+    for (const msg of messages) {
+      if (msg.key.fromMe || !msg.message || !msg.key.remoteJid) continue
+      const content = extractMessageContent(msg.message)
+      const text = content?.conversation || content?.extendedTextMessage?.text
+      if (text === '!ping') {
+        await sock.sendMessage(msg.key.remoteJid, { text: 'Pong from Lakiya MD!' }, { quoted: msg })
+      }
+    }
+  })
+}
+
+void startBot()
+```
+
+---
+
+## Zero-405 & Auto-Reconnect Engine
+
+Earlier forks frequently looped indefinitely on **`Connection closed (code: 405)`** or triggered accidental logouts because:
+1. `routingInfo` edge tokens persisted in `creds.json` kept routing the WebSocket back to a rejecting WhatsApp edge node.
+2. Stale hardcoded WhatsApp Web version tuples triggered immediate handshake rejection (`405`).
+3. Concurrent reconnect callbacks spawned overlapping WebSockets against the same auth state.
+4. `requestPairingCode()` could race ahead of the WebSocket handshake completion (`"Couldn't link device"`).
+
+**Lakiya Baileys fixes all four at the protocol and policy layers:**
+
+- **`DisconnectReason.connectionFailure` (`405`)**: Added as a first-class enum member and handled cleanly in `socket.ts` `end()`: on `405`, `403`, or `500`, `authState.creds.routingInfo` is cleared in-place and `creds.update` is persisted *before* `ev.destroy()`, without wiping valid registration keys.
+- **Smart `wss:` Protocol Check**: Fixed WebSocket edge routing URL handling (`url.protocol === 'wss:'`) and added `disableStickyRouting` support.
+- **`computeReconnectDecision()`**: Built-in backoff & recovery policy helper:
+  - Stops cleanly on `401` (`loggedOut`), `403` (`forbidden`), and `440` (`connectionReplaced`).
+  - Fast `750ms` restart on `515` (`restartRequired`).
+  - Sets `refreshWaVersion: true` on `405` so your reconnect loop refreshes the live WhatsApp Web version automatically.
+  - Exponential backoff (`baseDelayMs * 1.6^n`, capped at `maxDelayMs`) with jitter prevents server reconnect storms.
+- **Pairing Validation & Readiness**: `requestPairingCode(phoneNumber, customCode)` now automatically waits for the socket to open (`waitForSocketOpen()`), sanitizes digits with `sanitizePairingPhoneNumber()`, and validates custom 8-character codes with `normalizeCustomPairingCode()`.
+
+---
+
+## Anti-Ban Shield
+
+WhatsApp actively rate-limits and issues temporary reachout timelocks (`463`, `SenderReachoutTimelocked`, `NotificationUserReachoutTimelockUpdate`) when bots blast messages at machine speed.
+
+Lakiya Baileys integrates **`AntiBanRateLimiter`** directly into the message relay pipeline (`relayMessage` in `messages-send.ts`) *before* opening Signal key transactions (and skips retry resends / peer sync stanzas so recovery never deadlocks).
+
+### Recommended Bot Configuration
+
+```ts
+import makeWASocket, { SAFE_ANTI_BAN_CONFIG } from 'lakiya-md'
+
+const sock = makeWASocket({
+  auth: state,
+  antiBan: SAFE_ANTI_BAN_CONFIG
+})
+
+// Inspect live rate-limiter telemetry anytime
+console.log(sock.getAntiBanStatus())
+```
+
+### Presets & Options
+
+| Option | `DEFAULT_ANTI_BAN_CONFIG` | `SAFE_ANTI_BAN_CONFIG` | Description |
+| :--- | :---: | :---: | :--- |
+| `enabled` | `true` | `true` | Enable rate limiter & timelock tracker |
+| `minDelayMs` | `0` | `500` | Minimum human-like delay before each send |
+| `maxDelayMs` | `0` | `1500` | Maximum randomized jitter delay per send |
+| `maxMessagesPerMinute` | `60` | `25` | Sliding 60-second outgoing message cap |
+| `burstLimit` | `12` | `6` | Consecutive fast sends (<1.5s apart) before cooldown |
+| `burstCooldownMs` | `2500` | `4000` | Pause duration after hitting `burstLimit` |
+| `timelockCooldownMs` | `60000` | `120000` | Automatic pause when WhatsApp signals `463` / timelock |
+| `pauseOnTimelock` | `true` | `true` | Automatically pause outgoing sends during reachout timelocks |
+
+Custom configuration example:
 
 ```ts
 const sock = makeWASocket({
-    ...otherOpts,
-    // can use Windows, Ubuntu here too
-    browser: Browsers.macOS('Desktop'),
-    syncFullHistory: true
+  auth: state,
+  antiBan: {
+    enabled: true,
+    minDelayMs: 650,
+    maxDelayMs: 1800,
+    maxMessagesPerMinute: 20,
+    burstLimit: 5,
+    burstCooldownMs: 5000,
+    timelockCooldownMs: 120_000,
+    pauseOnTimelock: true
+  }
 })
 ```
 
-## Important Notes About Socket Config
+---
 
-### Caching Group Metadata (Recommended)
-- If you use baileys for groups, we recommend you to set `cachedGroupMetadata` in socket config, you need to implement a cache like this:
+## Performance & Memory Optimization
 
-    ```ts
-    const groupCache = new NodeCache({stdTTL: 5 * 60, useClones: false})
+Select a runtime preset with `performanceMode`:
 
-    const sock = makeWASocket({
-        cachedGroupMetadata: async (jid) => groupCache.get(jid)
-    })
-
-    sock.ev.on('groups.update', async ([event]) => {
-        const metadata = await sock.groupMetadata(event.id)
-        groupCache.set(event.id, metadata)
-    })
-
-    sock.ev.on('group-participants.update', async (event) => {
-        const metadata = await sock.groupMetadata(event.id)
-        groupCache.set(event.id, metadata)
-    })
-    ```
-
-### Improve Retry System & Decrypt Poll Votes
-- If you want to improve sending message, retrying when error occurs and decrypt poll votes, you need to have a store and set `getMessage` config in socket like this:
-    ```ts
-    const sock = makeWASocket({
-        getMessage: async (key) => await getMessageFromStore(key)
-    })
-    ```
-
-### Receive Notifications in Whatsapp App
-- If you want to receive notifications in whatsapp app, set `markOnlineOnConnect` to `false`
-    ```ts
-    const sock = makeWASocket({
-        markOnlineOnConnect: false
-    })
-    ```
-## Saving & Restoring Sessions
-
-You obviously don't want to keep scanning the QR code every time you want to connect.
-
-So, you can load the credentials to log back in:
 ```ts
-import makeWASocket, { useMultiFileAuthState } from '@whiskeysockets/baileys'
+const sock = makeWASocket({
+  auth: state,
+  performanceMode: 'low-memory' // 'balanced' | 'high' | 'low-memory'
+})
+```
 
-const { state, saveCreds } = await useMultiFileAuthState('auth_info_baileys')
+| Mode | Best For | Group Cache (`max` / `TTL`) | Dedup Buffer (`max` / `TTL`) | Devices / Signal Cache |
+| :--- | :--- | :---: | :---: | :---: |
+| `'balanced'` *(default)* | General bots & servers | `500` / `5 min` | `2000` / `30s` | `2000` keys |
+| `'high'` | High-traffic bots & low latency | `1500` / `10 min` | `5000` / `45s` | `5000` keys |
+| `'low-memory'` | 512MB RAM / Heroku / free VPS | `150` / `2 min` | `600` / `15s` | `500–600` keys |
 
-// will use the given state to connect
-// so if valid credentials are available -- it'll connect without QR
-const sock = makeWASocket({ auth: state })
+### What Makes It Lighter & Faster
 
-// this will be called as soon as the credentials are updated
+- **Built-in `groupMetadataCache` + `RequestCoalescer`**: `sock.groupMetadata(jid)` automatically caches results with live invalidation on `groups.upsert`, `groups.update`, and `group-participants.update`, pre-warms during `groupFetchAllParticipating()`, and coalesces concurrent identical queries into a single IQ. Exposed as `sock.groupMetadataCache`.
+- **Pre-Crypto `MessageDeduplicator`**: Duplicate incoming stanzas are dropped immediately before Signal decryption. If decryption produces a `CIPHERTEXT` stub or throws, the key is forgotten via `deduplicator.forget()` so retry resends still succeed.
+- **Reference-Counted `makeKeyedMutex`**: Cleans up mutex entries once all waiters finish — zero memory leak over weeks of uptime.
+- **Bounded Caches Everywhere**: `LRUCache` / bounded `NodeCache` on LID mappings (`5000`), migrated Signal sessions (`5000`), retry counters (`2048`), session recreate history (`1024`), call offers, and placeholder resends.
+- **Lazy XML Trace Logging**: Debug/trace `binaryNodeToString()` formatting is skipped completely unless the logger level actually enables `debug` or `trace`.
+
+---
+
+## Socket Configuration Options
+
+| Option | Default | Description |
+| :--- | :--- | :--- |
+| `auth` | *Required* | Authentication state from `useMultiFileAuthState` or custom store |
+| `performanceMode` | `'balanced'` | `'balanced' \| 'high' \| 'low-memory'` |
+| `antiBan` | `DEFAULT_ANTI_BAN_CONFIG` | Rate-limit, human jitter, and timelock auto-pause settings (`SAFE_ANTI_BAN_CONFIG` recommended) |
+| `dedupTTL` | `30000` | Override incoming stanza deduplication window (ms) |
+| `dedupMax` | `2000` | Override max entries in `MessageDeduplicator` |
+| `groupMetadataCacheTTL` | `300000` | Override built-in group metadata cache TTL (ms) |
+| `disableStickyRouting` | `false` | Set `true` to skip WhatsApp `ED` sticky routing parameters if edge nodes reject connections |
+| `version` | `baileys-version.json` | WA Web version tuple `[major, minor, patch]` |
+| `browser` | `Browsers.macOS('Chrome')` | Linked Device display name (`.ubuntu()`, `.windows()`, `.appropriate()`) |
+| `syncFullHistory` | `true` | Set `false` for faster startup and lower RAM usage |
+| `markOnlineOnConnect` | `true` | Set `false` to preserve push notifications on primary phone |
+| `connectTimeoutMs` | `20000` | WebSocket open handshake timeout |
+| `keepAliveIntervalMs` | `30000` | Keep-alive ping interval |
+| `defaultQueryTimeoutMs` | `60000` | Default IQ query timeout |
+| `msgRetryCounterCache` | `undefined` | Pass a bounded `NodeCache` to handle Signal retry counters cleanly |
+| `getMessage` | `undefined` | Lookup helper so retry resends and poll decryptions work |
+
+---
+
+## Session Storage & Caching
+
+```ts
+import NodeCache from '@cacheable/node-cache'
+import makeWASocket, {
+  makeCacheableSignalKeyStore,
+  useMultiFileAuthState,
+  type CacheStore
+} from 'lakiya-md'
+
+const { state, saveCreds } = await useMultiFileAuthState('./session')
+const msgRetryCounterCache = new NodeCache({ stdTTL: 300, maxKeys: 1000 }) as CacheStore
+
+const sock = makeWASocket({
+  auth: {
+    creds: state.creds,
+    keys: makeCacheableSignalKeyStore(state.keys, logger)
+  },
+  msgRetryCounterCache
+})
+
 sock.ev.on('creds.update', saveCreds)
 ```
 
-> [!IMPORTANT]
-> `useMultiFileAuthState` is a utility function to help save the auth state in a single folder, this function serves as a good guide to help write auth & key states for SQL/no-SQL databases, which I would recommend in any production grade system.
+---
 
-> [!NOTE]
-> When a message is received/sent, due to signal sessions needing updating, the auth keys (`authState.keys`) will update. Whenever that happens, you must save the updated keys (`authState.keys.set()` is called). Not doing so will prevent your messages from reaching the recipient & cause other unexpected consequences. The `useMultiFileAuthState` function automatically takes care of that, but for any other serious implementation -- you will need to be very careful with the key state management.
+## Disconnect Reasons Reference
 
-## Handling Events
+| Code | `DisconnectReason` | Recommended Action |
+| :---: | :--- | :--- |
+| `401` | `loggedOut` | Session logged out from phone; delete session folder and re-pair |
+| `403` | `forbidden` | Credentials rejected (`routingInfo` cleared automatically); re-authenticate |
+| `405` | `connectionFailure` | Refresh WA Web version + reconnect (`routingInfo` cleared automatically) |
+| `408` / `428` | `timedOut` / `connectionClosed` | Transient network drop; reconnect with backoff |
+| `411` | `multideviceMismatch` | Reconnect or re-pair |
+| `440` | `connectionReplaced` | Another instance opened the same session; do not loop reconnect |
+| `500` | `badSession` | Clear routing info (automatic) & reconnect |
+| `515` | `restartRequired` | Normal right after QR/pairing scan; fast reconnect (`750ms`) |
 
-- Baileys uses the EventEmitter syntax for events.
-They're all nicely typed up, so you shouldn't have any issues with an Intellisense editor like VS Code.
+---
 
-> [!IMPORTANT]
-> **The events are in the [BaileysEventMap type alias](https://baileys.wiki/docs/api/type-aliases/BaileysEventMap/)**, it's important you see all events
+## WhatsApp IDs (JID / LID / PN)
 
-You can listen to these events like this:
-```ts
-const sock = makeWASocket()
-sock.ev.on('messages.upsert', ({ messages }) => {
-    console.log('got messages', messages)
-})
-```
+| Type | Format | Example |
+| :--- | :--- | :--- |
+| Personal User (PN) | `[country][number]@s.whatsapp.net` | `94771470396@s.whatsapp.net` |
+| Local Identifier (LID) | `[id]@lid` | `43411111111111@lid` |
+| Group | `[id]@g.us` | `120363011111111111@g.us` |
+| Newsletter / Channel | `[id]@newsletter` | `120363022222222222@newsletter` |
+| Broadcast / Status | `status@broadcast` | `status@broadcast` |
 
-### Example to Start
-
-> [!NOTE]
-> This example includes basic auth storage too
-
-> [!NOTE]
-> For reliable serialization of the authentication state, especially when storing as JSON, always use the BufferJSON utility.
-
-```ts
-import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys'
-import { Boom } from '@hapi/boom'
-
-async function connectToWhatsApp () {
-    const { state, saveCreds } = await useMultiFileAuthState('auth_info_baileys')
-    const sock = makeWASocket({
-        // can provide additional config here
-        auth: state,
-        printQRInTerminal: true
-    })
-    sock.ev.on('connection.update', (update) => {
-        const { connection, lastDisconnect } = update
-        if(connection === 'close') {
-            const shouldReconnect = (lastDisconnect.error as Boom)?.output?.statusCode !== DisconnectReason.loggedOut
-            console.log('connection closed due to ', lastDisconnect.error, ', reconnecting ', shouldReconnect)
-            // reconnect if not logged out
-            if(shouldReconnect) {
-                connectToWhatsApp()
-            }
-        } else if(connection === 'open') {
-            console.log('opened connection')
-        }
-    })
-    sock.ev.on('messages.upsert', event => {
-        for (const m of event.messages) {
-            console.log(JSON.stringify(m, undefined, 2))
-
-            console.log('replying to', m.key.remoteJid)
-            await sock.sendMessage(m.key.remoteJid!, { text: 'Hello Word' })
-        }
-    })
-
-    // to storage creds (session info) when it updates
-    sock.ev.on('creds.update', saveCreds)
-}
-// run in main file
-connectToWhatsApp()
-```
-
-> [!IMPORTANT]
-> In `messages.upsert` it's recommended to use a loop like `for (const message of event.messages)` to handle all messages in array
-
-### Decrypt Poll Votes
-
-- By default poll votes are encrypted and handled in `messages.update`
-- That's a simple example
-```ts
-sock.ev.on('messages.update', event => {
-    for(const { key, update } of event) {
-        if(update.pollUpdates) {
-            const pollCreation = await getMessage(key)
-            if(pollCreation) {
-                console.log(
-                    'got poll update, aggregation: ',
-                    getAggregateVotesInPollMessage({
-                        message: pollCreation,
-                        pollUpdates: update.pollUpdates,
-                    })
-                )
-            }
-        }
-    }
-})
-```
-
-- `getMessage` is a [store](#implementing-a-data-store) implementation (in your end)
-
-### Summary of Events on First Connection
-
-1. When you connect first time, `connection.update` will be fired requesting you to restart sock
-2. Then, history messages will be received in `messaging.history-set`
-
-## Implementing a Data Store
-
-- Baileys does not come with a defacto storage for chats, contacts, or messages. However, a simple in-memory implementation has been provided. The store listens for chat updates, new messages, message updates, etc., to always have an up-to-date version of the data.
-
-> [!IMPORTANT]
-> I highly recommend building your own data store, as storing someone's entire chat history in memory is a terrible waste of RAM.
-
-It can be used as follows:
+Resolve between Phone Number JIDs and LIDs cleanly with:
 
 ```ts
-import makeWASocket, { makeInMemoryStore } from '@whiskeysockets/baileys'
-// the store maintains the data of the WA connection in memory
-// can be written out to a file & read from it
-const store = makeInMemoryStore({ })
-// can be read from a file
-store.readFromFile('./baileys_store.json')
-// saves the state to a file every 10s
-setInterval(() => {
-    store.writeToFile('./baileys_store.json')
-}, 10_000)
-
-const sock = makeWASocket({ })
-// will listen from this socket
-// the store can listen from a new socket once the current socket outlives its lifetime
-store.bind(sock.ev)
-
-sock.ev.on('chats.upsert', () => {
-    // can use 'store.chats' however you want, even after the socket dies out
-    // 'chats' => a KeyedDB instance
-    console.log('got chats', store.chats.all())
-})
-
-sock.ev.on('contacts.upsert', () => {
-    console.log('got contacts', Object.values(store.contacts))
-})
-
+const ids = await sock.findUserId('94771470396@s.whatsapp.net')
+// -> { phoneNumber: '94771470396@s.whatsapp.net', lid: '43411111111111@lid' }
 ```
 
-The store also provides some simple functions such as `loadMessages` that utilize the store to speed up data retrieval.
-
-## Whatsapp IDs Explain
-
-- `id` is the WhatsApp ID, called `jid` too, of the person or group you're sending the message to.
-    - It must be in the format ```[country code][phone number]@s.whatsapp.net```
-	    - Example for people: ```+19999999999@s.whatsapp.net```.
-	    - For groups, it must be in the format ``` 123456789-123345@g.us ```.
-    - For broadcast lists, it's `[timestamp of creation]@broadcast`.
-    - For stories, the ID is `status@broadcast`.
-
-## Utility Functions
-
-- `getContentType`, returns the content type for any message
-- `getDevice`, returns the device from message
-- `makeCacheableSignalKeyStore`, make auth store more fast
-- `downloadContentFromMessage`, download content from any message
+---
 
 ## Sending Messages
 
-- Send all types of messages with a single function
-    - **In the [AnyMessageContent type alias](https://baileys.wiki/docs/api/type-aliases/AnyMessageContent/) you can see all message contents supported, like text message**
-    - **In the [MiscMessageGenerationOptions type alias](https://baileys.wiki/docs/api/type-aliases/MiscMessageGenerationOptions/) you can see all options supported, like quote message**
-
-    ```ts
-    const jid: string
-    const content: AnyMessageContent
-    const options: MiscMessageGenerationOptions
-
-    sock.sendMessage(jid, content, options)
-    ```
-
-### Non-Media Messages
-
-#### Text Message
-```ts
-await sock.sendMessage(jid, { text: 'hello word' })
-```
-
-#### Quote Message (works with all types)
-```ts
-await sock.sendMessage(jid, { text: 'hello word' }, { quoted: message })
-```
-
-#### Mention User (works with most types)
-- @number is to mention in text, it's optional
-```ts
-await sock.sendMessage(
-    jid,
-    {
-        text: '@12345678901',
-        mentions: ['12345678901@s.whatsapp.net']
-    }
-)
-```
-
-#### Forward Messages
-- You need to have message object, can be retrieved from [store](#implementing-a-data-store) or use a [message](https://baileys.wiki/docs/api/type-aliases/WAMessage/) object
-```ts
-const msg = getMessageFromStore() // implement this on your end
-await sock.sendMessage(jid, { forward: msg }) // WA forward the message!
-```
-
-#### Location Message
-```ts
-await sock.sendMessage(
-    jid,
-    {
-        location: {
-            degreesLatitude: 24.121231,
-            degreesLongitude: 55.1121221
-        }
-    }
-)
-```
-#### Contact Message
-```ts
-const vcard = 'BEGIN:VCARD\n' // metadata of the contact card
-            + 'VERSION:3.0\n'
-            + 'FN:Jeff Singh\n' // full name
-            + 'ORG:Ashoka Uni;\n' // the organization of the contact
-            + 'TEL;type=CELL;type=VOICE;waid=911234567890:+91 12345 67890\n' // WhatsApp ID + phone number
-            + 'END:VCARD'
-
-await sock.sendMessage(
-    id,
-    {
-        contacts: {
-            displayName: 'Jeff',
-            contacts: [{ vcard }]
-        }
-    }
-)
-```
-
-#### Reaction Message
-- You need to pass the key of message, you can retrieve from [store](#implementing-a-data-store) or use a [key](https://baileys.wiki/docs/api/type-aliases/WAMessageKey/) object
-```ts
-await sock.sendMessage(
-    jid,
-    {
-        react: {
-            text: '💖', // use an empty string to remove the reaction
-            key: message.key
-        }
-    }
-)
-```
-
-#### Pin Message
-- You need to pass the key of message, you can retrieve from [store](#implementing-a-data-store) or use a [key](https://baileys.wiki/docs/api/type-aliases/WAMessageKey/) object
-
-- Time can be:
-
-| Time  | Seconds        |
-|-------|----------------|
-| 24h    | 86.400        |
-| 7d     | 604.800       |
-| 30d    | 2.592.000     |
+### Text, Mentions, Reactions & Pin
 
 ```ts
-await sock.sendMessage(
-    jid,
-    {
-        pin: {
-            type: 1, // 0 to remove
-            time: 86400
-            key: message.key
-        }
-    }
-)
-```
+// Plain text & quoted reply
+await sock.sendMessage(jid, { text: 'Hello from Lakiya MD!' }, { quoted: msg })
 
-#### Poll Message
-```ts
-await sock.sendMessage(
-    jid,
-    {
-        poll: {
-            name: 'My Poll',
-            values: ['Option 1', 'Option 2', ...],
-            selectableCount: 1,
-            toAnnouncementGroup: false // or true
-        }
-    }
-)
-```
+// Mention specific users
+await sock.sendMessage(jid, {
+  text: 'Hello @94771470396',
+  mentions: ['94771470396@s.whatsapp.net']
+})
 
-### Sending Messages with Link Previews
+// Mention all group participants
+await sock.sendMessage(groupJid, {
+  text: 'Attention everyone!',
+  mentionAll: true
+})
 
-1. By default, wa does not have link generation when sent from the web
-2. Baileys has a function to generate the content for these link previews
-3. To enable this function's usage, add `link-preview-js` as a dependency to your project with `yarn add link-preview-js`
-4. Send a link:
-```ts
-await sock.sendMessage(
-    jid,
-    {
-        text: 'Hi, this was sent using https://github.com/whiskeysockets/baileys'
-    }
-)
-```
+// Reaction
+await sock.sendMessage(jid, {
+  react: { text: '🔥', key: msg.key }
+})
 
-### Media Messages
+// Pin / unpin message (time in seconds: 86400 = 24h, 604800 = 7d, 2592000 = 30d)
+await sock.sendMessage(jid, {
+  pin: msg.key,
+  type: 1, // 0 or 2 to unpin
+  time: 86400
+})
 
-Sending media (video, stickers, images) is easier & more efficient than ever.
-
-> [!NOTE]
-> In media messages, you can pass `{ stream: Stream }` or `{ url: Url }` or `Buffer` directly, you can see more in the [WAMediaUpload type alias](https://baileys.wiki/docs/api/type-aliases/WAMediaUpload/)
-
-- When specifying a media url, Baileys never loads the entire buffer into memory; it even encrypts the media as a readable stream.
-
-> [!TIP]
-> It's recommended to use Stream or Url to save memory
-
-#### Gif Message
-- Whatsapp doesn't support `.gif` files, that's why we send gifs as common `.mp4` video with `gifPlayback` flag
-```ts
-await sock.sendMessage(
-    jid,
-    {
-        video: fs.readFileSync('Media/ma_gif.mp4'),
-        caption: 'hello word',
-        gifPlayback: true
-    }
-)
-```
-
-#### Video Message
-```ts
-await sock.sendMessage(
-    id,
-    {
-        video: {
-            url: './Media/ma_gif.mp4'
-        },
-        caption: 'hello word',
-	    ptv: false // if set to true, will send as a `video note`
-    }
-)
-```
-
-#### Audio Message
-- To audio message work in all devices you need to convert with some tool like `ffmpeg` with this flags:
-    ```bash
-        codec: libopus //ogg file
-        ac: 1 //one channel
-        avoid_negative_ts
-        make_zero
-    ```
-    - Example:
-    ```bash
-    ffmpeg -i input.mp4 -avoid_negative_ts make_zero -ac 1 output.ogg
-    ```
-```ts
-await sock.sendMessage(
-    jid,
-    {
-        audio: {
-            url: './Media/audio.mp3'
-        },
-        mimetype: 'audio/mp4'
-    }
-)
-```
-
-#### Image Message
-```ts
-await sock.sendMessage(
-    id,
-    {
-        image: {
-            url: './Media/ma_img.png'
-        },
-        caption: 'hello word'
-    }
-)
-```
-
-#### View Once Message
-
-- You can send all messages above as `viewOnce`, you only need to pass `viewOnce: true` in content object
-
-```ts
-await sock.sendMessage(
-    id,
-    {
-        image: {
-            url: './Media/ma_img.png'
-        },
-        viewOnce: true, //works with video, audio too
-        caption: 'hello word'
-    }
-)
-```
-
-## Modify Messages
-
-### Deleting Messages (for everyone)
-
-```ts
-const msg = await sock.sendMessage(jid, { text: 'hello word' })
+// Edit & Delete
+await sock.sendMessage(jid, { text: 'Updated message', edit: msg.key })
 await sock.sendMessage(jid, { delete: msg.key })
 ```
 
-**Note:** deleting for oneself is supported via `chatModify`, see in [this section](#modifying-chats)
+### Media Messages & Albums
 
-### Editing Messages
+Media payloads accept `{ url }`, `{ stream }`, or `Buffer`. Streaming `{ url }` avoids loading large files into RAM.
 
-- You can pass all editable contents here
 ```ts
+// Image / Video / GIF / Video Note (PTV)
+await sock.sendMessage(jid, { image: { url: './Media/cat.jpeg' }, caption: 'Image caption' })
+await sock.sendMessage(jid, { video: { url: './Media/ma_gif.mp4' }, gifPlayback: true, caption: 'GIF' })
+await sock.sendMessage(jid, { video: { url: './video.mp4' }, ptv: true })
+
+// Audio / Voice Note (PTT) & Document
+await sock.sendMessage(jid, { audio: { url: './Media/sonata.mp3' }, ptt: true })
 await sock.sendMessage(jid, {
-      text: 'updated text goes here',
-      edit: response.key,
-    });
+  document: { url: './guide.pdf' },
+  mimetype: 'application/pdf',
+  fileName: 'guide.pdf'
+})
+
+// Multi-media Album
+await sock.sendMessage(jid, {
+  album: [
+    { image: { url: './Media/cat.jpeg' }, caption: 'First photo' },
+    { video: { url: './Media/ma_gif.mp4' }, caption: 'Clip' }
+  ]
+})
+
+// Sticker & Sticker Pack
+await sock.sendMessage(jid, { sticker: { url: './Media/octopus.webp' } })
+await sock.sendMessage(jid, {
+  cover: { url: './Media/octopus.webp' },
+  stickers: [
+    { data: { url: './Media/octopus.webp' }, emojis: ['🐙'] }
+  ],
+  name: 'Lakiya Pack',
+  publisher: 'Mr lakiya',
+  description: 'Custom stickers'
+})
 ```
 
-## Manipulating Media Messages
+### Interactive Messages, Native Flow & Carousels
 
-### Thumbnail in Media Messages
-- For media messages, the thumbnail can be generated automatically for images & stickers provided you add `jimp` or `sharp` as a dependency in your project using `yarn add jimp` or `yarn add sharp`.
-- Thumbnails for videos can also be generated automatically, though, you need to have `ffmpeg` installed on your system.
-
-### Downloading Media Messages
-
-If you want to save the media you received
 ```ts
-import { createWriteStream } from 'fs'
-import { downloadMediaMessage, getContentType } from '@whiskeysockets/baileys'
-
-sock.ev.on('messages.upsert', async ({ [m] }) => {
-    if (!m.message) return // if there is no text or media message
-    const messageType = getContentType(m) // get what type of message it is (text, image, video...)
-
-    // if the message is an image
-    if (messageType === 'imageMessage') {
-        // download the message
-        const stream = await downloadMediaMessage(
-            m,
-            'stream', // can be 'buffer' too
-            { },
-            {
-                logger,
-                // pass this so that baileys can request a reupload of media
-                // that has been deleted
-                reuploadRequest: sock.updateMediaMessage
-            }
-        )
-        // save to file
-        const writeStream = createWriteStream('./my-download.jpeg')
-        stream.pipe(writeStream)
+// Buttons
+await sock.sendMessage(jid, {
+  text: 'Choose an option:',
+  footer: 'Lakiya MD',
+  buttons: [
+    { text: 'Status', id: 'cmd_status' },
+    {
+      text: 'Menu List',
+      sections: [
+        {
+          title: 'Main Menu',
+          highlight_label: 'Popular',
+          rows: [{ title: 'Server Info', description: 'Check RAM & uptime', id: 'cmd_info' }]
+        }
+      ]
     }
-}
+  ]
+})
+
+// Native Flow Interactive Buttons
+await sock.sendMessage(jid, {
+  text: 'Quick Actions',
+  footer: 'Lakiya MD',
+  nativeFlow: [
+    { text: 'Reply', id: 'action_reply' },
+    { text: 'Copy Code', copy: 'LAKIYA2026' },
+    { text: 'Visit Repo', url: 'https://github.com/laksidunimsara20081-cmd/Baileys-lakiya', useWebview: true },
+    { text: 'Call', call: '94771470396' }
+  ]
+})
+
+// Carousel Cards
+await sock.sendMessage(jid, {
+  text: 'Featured Items',
+  footer: 'Lakiya MD',
+  cards: [
+    {
+      image: { url: './Media/cat.jpeg' },
+      title: 'Card One',
+      caption: 'High-speed delivery',
+      nativeFlow: [{ text: 'Select', id: 'card_1' }]
+    },
+    {
+      image: { url: './Media/meme.jpeg' },
+      title: 'Card Two',
+      caption: 'Anti-Ban enabled',
+      nativeFlow: [{ text: 'Select', id: 'card_2' }]
+    }
+  ]
+})
 ```
 
-### Re-upload Media Message to Whatsapp
+### AI Rich Responses (Code, Tables & Links)
 
-- WhatsApp automatically removes old media from their servers. For the device to access said media -- a re-upload is required by another device that has it. This can be accomplished using:
 ```ts
-await sock.updateMediaMessage(msg)
+import { tokenizeCode } from 'lakiya-md'
+
+// Code block with built-in syntax tokenizer
+await sock.sendMessage(jid, {
+  disclaimerText: 'Code Example',
+  headerText: 'Lakiya MD Quick Snippet',
+  contentText: 'TypeScript',
+  code: 'console.log("Hello Lakiya MD")',
+  language: 'typescript',
+  footerText: 'Mr lakiya'
+})
+
+// Comparison Table
+await sock.sendMessage(jid, {
+  disclaimerText: 'Benchmarks',
+  headerText: 'Performance Modes',
+  title: 'Profiles',
+  table: [
+    ['Mode', 'Group Cache', 'Dedup Window'],
+    ['balanced', '500 / 5m', '2000 / 30s'],
+    ['high', '1500 / 10m', '5000 / 45s'],
+    ['low-memory', '150 / 2m', '600 / 15s']
+  ],
+  footerText: 'Configure via performanceMode'
+})
+
+// Custom composite Rich Response
+await sock.sendMessage(jid, {
+  disclaimerText: 'Rich Response',
+  richResponse: [
+    { text: 'Tokenized snippet:' },
+    { language: 'javascript', code: tokenizeCode('const ok = true', 'javascript') }
+  ]
+})
 ```
 
-## Reject Call
-
-- You can obtain `callId` and `callFrom` from `call` event
+### Polls, Events, Locations & Contacts
 
 ```ts
-await sock.rejectCall(callId, callFrom)
+// Poll
+await sock.sendMessage(jid, {
+  poll: {
+    name: 'Best Performance Mode?',
+    values: ['balanced', 'high', 'low-memory'],
+    selectableCount: 1
+  }
+})
+
+// Event
+await sock.sendMessage(jid, {
+  event: {
+    name: 'Bot Release Sync',
+    description: 'Discuss updates',
+    startDate: new Date(Date.now() + 3_600_000),
+    call: 'audio'
+  }
+})
+
+// Location & Contact
+await sock.sendMessage(jid, {
+  location: { degreesLatitude: 6.9271, degreesLongitude: 79.8612, name: 'Colombo' }
+})
 ```
+
+### Message Wrappers & Modifiers
+
+Any compatible message supports optional flags:
+- `viewOnce: true` / `viewOnceV2: true` / `viewOnceV2Extension: true`
+- `ephemeral: true` / `spoiler: true` / `isLottie: true` / `groupStatus: true`
+- `ai: true` / `secureMetaServiceLabel: true` / `mentionAll: true`
+- `externalAdReply: { title, body, thumbnail, largeThumbnail, url }`
+- `raw: true` (manual `proto.IMessage` structure)
+
+---
+
+## Groups, Communities & Newsletters
+
+```ts
+// Groups (automatically cached & request-coalesced)
+const meta = await sock.groupMetadata(groupJid)
+const allGroups = await sock.groupFetchAllParticipating()
+await sock.groupParticipantsUpdate(groupJid, ['94771470396@s.whatsapp.net'], 'add')
+await sock.groupSettingUpdate(groupJid, 'announcement')
+
+// Communities
+const community = await sock.communityCreate('Lakiya Community', 'Official updates')
+await sock.communityLinkGroup(groupJid, community.id)
+
+// Newsletters / Channels
+const channel = await sock.newsletterCreate('Lakiya Updates', 'Release notes')
+await sock.newsletterReactMessage(channel.id, '100', '🔥')
+```
+
+---
+
+## User Lookups & Account Health
+
+```ts
+// Check registration on WhatsApp
+const [user] = await sock.onWhatsApp('94771470396')
+
+// Inspect WhatsApp reachout timelock / new-chat caps
+const timelock = await sock.fetchAccountReachoutTimelock()
+const chatCap = await sock.fetchNewChatMessageCap()
+
+// Live Anti-Ban diagnostics
+const antiBanStats = sock.getAntiBanStatus()
+```
+
+---
 
 ## Calls (VoIP)
 
-Calls require `ffmpeg` and `ffprobe` available in `PATH`. Create one `Voip` instance per socket after `connection === 'open'`. When reconnecting creates a new socket, create a new `Voip` instance.
-
-### Start a Call
+Requires `ffmpeg` and `ffprobe` in `PATH`.
 
 ```ts
-import Voip from 'baileys/voip'
-// or: import { Voip } from 'baileys'
+import Voip from 'lakiya-md/voip'
 
 const voip = new Voip(sock, {
-    ffprobePath: 'ffprobe',
-    ffmpegPath: 'ffmpeg',
-    voipLogLevel: 'warn', // 'trace' | 'debug' | 'info' | 'warn' | 'error'
-    tmpDir: './tmp',
-    maxConcurrentCalls: 1
+  ffprobePath: 'ffprobe',
+  ffmpegPath: 'ffmpeg',
+  voipLogLevel: 'warn',
+  maxConcurrentCalls: 2
 })
 
-const call = await voip.call('948123456789', './song.mp3')
-await call.hangup() // or call.end()
-
-// Ring only (no media)
-await voip.call('948123456789')
+const call = await voip.call('94771470396', './Media/sonata.mp3')
+call.on('connected', () => console.log('Call connected'))
+call.on('ended', reason => console.log('Call ended:', reason))
+await call.hangup()
 ```
 
-### Media, Video & Playlists
+---
 
-```ts
-await voip.call(jid, './song.mp3')                   // local file
-await voip.call(jid, 'https://example.com/song.mp3') // URL (downloaded first)
-await voip.call(jid, { audio: './voice.ogg' })
-await voip.call(jid, './clip.mp4', '720p')           // video call
+## Web Dashboard (`server.ts`)
 
-await voip.call(
-    jid,
-    ['./intro.mp3', './clip.mp4', 'https://example.com/outro.mp3'],
-    '480p',
-    {
-        loop: false,          // repeat the playlist
-        autoEndCall: true,    // hang up when the playlist ends
-        autoDowngrade: true   // drop to audio when the peer turns every camera off
-    }
-)
+This repository includes a built-in HTTP monitoring and pairing server on **port 3000**:
+
+```bash
+npm run dev
 ```
 
-| Item | Supported |
-| --- | --- |
-| Audio formats | `mp3`, `ogg`, `opus`, `wav`, `m4a`, `aac`, `flac`, `weba` |
-| Video formats | `mp4`, `mov`, `webm`, `mkv`, `avi`, `m4v`, `3gp` |
-| Download limits | Audio 20 MB, video 50 MB |
-| Resolution | `'240p'`, `'360p'`, `'480p'`, `'720p'`, `'1080p'` or `{ width, height, frameRate }` (default `'480p'`, portrait is rotated automatically) |
-| `jid` | Phone number or JID (non-digits are stripped automatically) |
+Features:
+- Real-time connection & `Zero-405` reconnect attempt counter
+- Pairing code & QR payload generator with custom 8-char code validation
+- Live **Anti-Ban** and **Performance Mode** runtime switches (`POST /api/config`)
+- `/health` & `/api/status` JSON diagnostics endpoints
 
-### In-Call Controls
+---
 
-```ts
-await call.silent(true)       // silence audio (false = resume, no arg = toggle)
-console.log(call.isSilenced)
+## Disclaimer
 
-await call.mute(true)         // mic only
-await call.raiseHand(true)
-call.react('👍')              // returns false if not connected yet
-await call.shareScreen(true)  // needs video, 1:1 only
-await call.shareScreen(false)
+This project is not affiliated, associated, authorized, endorsed by, or in any way officially connected with WhatsApp or Meta Platforms, Inc. "WhatsApp" and related marks are registered trademarks of their respective owners.
 
-const result = await call.upgradeToVideo()
-// 'accepted' | 'rejected' | 'rejected_by_timeout' | 'error' | 'timeout' | 'cancelled'
-```
+Use this software responsibly and in compliance with applicable terms and laws. Do not use it for spam, unsolicited bulk messaging, or abusive automation.
 
-`shareScreen` signals screen sharing state to the peer; video frames are fed via `voip.coordinator.feedLiveVideo()`.
+---
 
-### Call Events
+## Credits
 
-```ts
-call.on('ringing', () => {})
-call.on('connected', () => {})
-call.on('ended', reason => {}) // 'connection_closed' if the socket drops
-call.on('error', err => {})
-
-call.on('item', ({ index, kind, source }) => {})
-call.on('playlist_looped', () => {})
-call.on('playlist_ended', () => {})
-call.on('downgraded', () => {}) // video dropped to audio
-call.on('silent', state => {})
-
-call.on('peer_mute', muted => {})
-call.on('hand_raise', ({ jid, raised }) => {})
-call.on('reaction', reaction => {})
-call.on('screen_share', share => {})
-call.on('peer_video', change => {})
-call.on('inbound_audio', pcm => {})   // Float32Array, 16 kHz mono, 60 ms
-call.on('inbound_video', frame => {}) // decoded H.264 frame
-call.on('audio_finished', () => {})   // current audio item reached its end
-```
-
-### Incoming Calls
-
-```ts
-await voip.listen() // register call handlers, safe to call twice
-
-voip.on('call_incoming', async call => {
-    console.log('incoming from', call.peerJid, call.callId)
-    await voip.acceptCall(call.callId)
-})
-
-voip.on('call_inbound_audio', ({ call, pcm }) => {})
-voip.on('call_ended', call => console.log('ended', call.callId))
-
-await voip.rejectCall(callId)
-await voip.hangup(callId)
-```
-
-Available `voip` events: `call_incoming`, `call_state`, `call_ended`, `call_peer_mute`, `call_inbound_audio`, `call_inbound_video`, `call_hand_raise`, `call_reaction`, `call_screen_share`, `call_peer_video_state`, `call_outbound_audio_finished`, `call_error`.
-
-`voip.coordinator` provides raw engine access (`feedLiveAudio`, `feedLiveVideo`, `setExternalAudioMode`).
-
-### Multi-Call
-
-```ts
-const voip = new Voip(sock, { maxConcurrentCalls: 3 })
-
-const a = await voip.call('948111111111', './song.mp3')
-const b = await voip.call('948222222222', './song.mp3')
-
-const results = await voip.callMany(
-    ['948111111111', '948222222222', '948333333333'],
-    './song.mp3'
-)
-
-for (const { jid, call, error } of results) {
-    if (error) {
-        console.log(jid, 'failed:', error.message)
-        continue
-    }
-
-    call.on('ended', reason => console.log(jid, 'ended:', reason))
-    call.on('error', err => console.error(jid, err))
-}
-
-console.log(voip.calls)          // active calls
-console.log(voip.calls[0]?.callId)
-console.log(voip.calls[0]?.target)
-await voip.hangup(callId)        // end one call
-await voip.end()                 // end all calls
-await voip.end(true)             // only release the slots
-```
-
-## Send States in Chat
-
-### Reading Messages
-- A set of message [keys](https://baileys.wiki/docs/api/type-aliases/WAMessageKey/) must be explicitly marked read now.
-- You cannot mark an entire 'chat' read as it were with Baileys Web.
-This means you have to keep track of unread messages.
-
-```ts
-const key: WAMessageKey
-// can pass multiple keys to read multiple messages as well
-await sock.readMessages([key])
-```
-
-The message ID is the unique identifier of the message that you are marking as read.
-On a `WAMessage`, the `messageID` can be accessed using ```messageID = message.key.id```.
-
-### Update Presence
-
-- ``` presence ``` can be one of the values in the [WAPresence type alias](https://baileys.wiki/docs/api/type-aliases/WAPresence/)
-- The presence expires after about 10 seconds.
-- This lets the person/group with `jid` know whether you're online, offline, typing etc.
-
-```ts
-await sock.sendPresenceUpdate('available', jid)
-```
-
-> [!NOTE]
-> If a desktop client is active, WA doesn't send push notifications to the device. If you would like to receive said notifications -- mark your Baileys client offline using `sock.sendPresenceUpdate('unavailable')`
-
-## Modifying Chats
-
-WA uses an encrypted form of communication to send chat/app updates. This has been implemented mostly and you can send the following updates:
-
-> [!IMPORTANT]
-> If you mess up one of your updates, WA can log you out of all your devices and you'll have to log in again.
-
-### Archive a Chat
-```ts
-const lastMsgInChat = await getLastMessageInChat(jid) // implement this on your end
-await sock.chatModify({ archive: true, lastMessages: [lastMsgInChat] }, jid)
-```
-### Mute/Unmute a Chat
-
-- Supported times:
-
-| Time  | Miliseconds     |
-|-------|-----------------|
-| Remove | null           |
-| 8h     | 86.400.000     |
-| 7d     | 604.800.000    |
-
-```ts
-// mute for 8 hours
-await sock.chatModify({ mute: 8 * 60 * 60 * 1000 }, jid)
-// unmute
-await sock.chatModify({ mute: null }, jid)
-```
-### Mark a Chat Read/Unread
-```ts
-const lastMsgInChat = await getLastMessageInChat(jid) // implement this on your end
-// mark it unread
-await sock.chatModify({ markRead: false, lastMessages: [lastMsgInChat] }, jid)
-```
-
-### Delete a Message for Me
-```ts
-await sock.chatModify(
-    {
-        clear: {
-            messages: [
-                {
-                    id: 'ATWYHDNNWU81732J',
-                    fromMe: true,
-                    timestamp: '1654823909'
-                }
-            ]
-        }
-    },
-    jid
-)
-
-```
-### Delete a Chat
-```ts
-const lastMsgInChat = await getLastMessageInChat(jid) // implement this on your end
-await sock.chatModify({
-        delete: true,
-        lastMessages: [
-            {
-                key: lastMsgInChat.key,
-                messageTimestamp: lastMsgInChat.messageTimestamp
-            }
-        ]
-    },
-    jid
-)
-```
-### Pin/Unpin a Chat
-```ts
-await sock.chatModify({
-        pin: true // or `false` to unpin
-    },
-    jid
-)
-```
-### Star/Unstar a Message
-```ts
-await sock.chatModify({
-        star: {
-            messages: [
-                {
-                    id: 'messageID',
-                    fromMe: true // or `false`
-                }
-            ],
-            star: true // - true: Star Message; false: Unstar Message
-        }
-    },
-    jid
-)
-```
-
-### Disappearing Messages
-
-- Ephemeral can be:
-
-| Time  | Seconds        |
-|-------|----------------|
-| Remove | 0          |
-| 24h    | 86.400     |
-| 7d     | 604.800    |
-| 90d    | 7.776.000  |
-
-- You need to pass in **Seconds**, default is 7 days
-
-```ts
-// turn on disappearing messages
-await sock.sendMessage(
-    jid,
-    // this is 1 week in seconds -- how long you want messages to appear for
-    { disappearingMessagesInChat: WA_DEFAULT_EPHEMERAL }
-)
-
-// will send as a disappearing message
-await sock.sendMessage(jid, { text: 'hello' }, { ephemeralExpiration: WA_DEFAULT_EPHEMERAL })
-
-// turn off disappearing messages
-await sock.sendMessage(
-    jid,
-    { disappearingMessagesInChat: false }
-)
-```
-
-## User Querys
-
-### Check If ID Exists in Whatsapp
-```ts
-const [result] = await sock.onWhatsApp(jid)
-if (result.exists) console.log (`${jid} exists on WhatsApp, as jid: ${result.jid}`)
-```
-
-### Query Chat History (groups too)
-
-- You need to have oldest message in chat
-```ts
-const msg = await getOldestMessageInChat(jid) // implement this on your end
-await sock.fetchMessageHistory(
-    50, //quantity (max: 50 per query)
-    msg.key,
-    msg.messageTimestamp
-)
-```
-- Messages will be received in `messaging.history-set` event
-
-### Fetch Status
-```ts
-const status = await sock.fetchStatus(jid)
-console.log('status: ' + status)
-```
-
-### Fetch Profile Picture (groups too)
-- To get the display picture of some person/group
-```ts
-// for low res picture
-const ppUrl = await sock.profilePictureUrl(jid)
-console.log(ppUrl)
-
-// for high res picture
-const ppUrl = await sock.profilePictureUrl(jid, 'image')
-```
-
-### Fetch Bussines Profile (such as description or category)
-```ts
-const profile = await sock.getBusinessProfile(jid)
-console.log('business description: ' + profile.description + ', category: ' + profile.category)
-```
-
-### Fetch Someone's Presence (if they're typing or online)
-```ts
-// the presence update is fetched and called here
-sock.ev.on('presence.update', console.log)
-
-// request updates for a chat
-await sock.presenceSubscribe(jid)
-```
-
-## Change Profile
-
-### Change Profile Status
-```ts
-await sock.updateProfileStatus('Hello World!')
-```
-### Change Profile Name
-```ts
-await sock.updateProfileName('My name')
-```
-### Change Display Picture (groups too)
-- To change your display picture or a group's
-
-> [!NOTE]
-> Like media messages, you can pass `{ stream: Stream }` or `{ url: Url }` or `Buffer` directly, you can see more in the [WAMediaUpload type alias](https://baileys.wiki/docs/api/type-aliases/WAMediaUpload/)
-
-```ts
-await sock.updateProfilePicture(jid, { url: './new-profile-picture.jpeg' })
-```
-### Remove display picture (groups too)
-```ts
-await sock.removeProfilePicture(jid)
-```
-
-## Groups
-
-- To change group properties you need to be admin
-
-### Create a Group
-```ts
-// title & participants
-const group = await sock.groupCreate('My Fab Group', ['1234@s.whatsapp.net', '4564@s.whatsapp.net'])
-console.log('created group with id: ' + group.gid)
-await sock.sendMessage(group.id, { text: 'hello there' }) // say hello to everyone on the group
-```
-### Add/Remove or Demote/Promote
-```ts
-// id & people to add to the group (will throw error if it fails)
-await sock.groupParticipantsUpdate(
-    jid,
-    ['abcd@s.whatsapp.net', 'efgh@s.whatsapp.net'],
-    'add' // replace this parameter with 'remove' or 'demote' or 'promote'
-)
-```
-### Change Subject (name)
-```ts
-await sock.groupUpdateSubject(jid, 'New Subject!')
-```
-### Change Description
-```ts
-await sock.groupUpdateDescription(jid, 'New Description!')
-```
-### Change Settings
-```ts
-// only allow admins to send messages
-await sock.groupSettingUpdate(jid, 'announcement')
-// allow everyone to send messages
-await sock.groupSettingUpdate(jid, 'not_announcement')
-// allow everyone to modify the group's settings -- like display picture etc.
-await sock.groupSettingUpdate(jid, 'unlocked')
-// only allow admins to modify the group's settings
-await sock.groupSettingUpdate(jid, 'locked')
-```
-### Leave a Group
-```ts
-// will throw error if it fails
-await sock.groupLeave(jid)
-```
-### Get Invite Code
-- To create link with code use `'https://chat.whatsapp.com/' + code`
-```ts
-const code = await sock.groupInviteCode(jid)
-console.log('group code: ' + code)
-```
-### Revoke Invite Code
-```ts
-const code = await sock.groupRevokeInvite(jid)
-console.log('New group code: ' + code)
-```
-### Join Using Invitation Code
-- Code can't have `https://chat.whatsapp.com/`, only code
-```ts
-const response = await sock.groupAcceptInvite(code)
-console.log('joined to: ' + response)
-```
-### Get Group Info by Invite Code
-```ts
-const response = await sock.groupGetInviteInfo(code)
-console.log('group information: ' + response)
-```
-### Query Metadata (participants, name, description...)
-```ts
-const metadata = await sock.groupMetadata(jid)
-console.log(metadata.id + ', title: ' + metadata.subject + ', description: ' + metadata.desc)
-```
-### Join using `groupInviteMessage`
-```ts
-const response = await sock.groupAcceptInviteV4(jid, groupInviteMessage)
-console.log('joined to: ' + response)
-```
-### Get Request Join List
-```ts
-const response = await sock.groupRequestParticipantsList(jid)
-console.log(response)
-```
-### Approve/Reject Request Join
-```ts
-const response = await sock.groupRequestParticipantsUpdate(
-    jid, // group id
-    ['abcd@s.whatsapp.net', 'efgh@s.whatsapp.net'],
-    'approve' // or 'reject'
-)
-console.log(response)
-```
-### Get All Participating Groups Metadata
-```ts
-const response = await sock.groupFetchAllParticipating()
-console.log(response)
-```
-### Toggle Ephemeral
-
-- Ephemeral can be:
-
-| Time  | Seconds        |
-|-------|----------------|
-| Remove | 0          |
-| 24h    | 86.400     |
-| 7d     | 604.800    |
-| 90d    | 7.776.000  |
-
-```ts
-await sock.groupToggleEphemeral(jid, 86400)
-```
-
-### Change Add Mode
-```ts
-await sock.groupMemberAddMode(
-    jid,
-    'all_member_add' // or 'admin_add'
-)
-```
-
-## Privacy
-
-### Block/Unblock User
-```ts
-await sock.updateBlockStatus(jid, 'block') // Block user
-await sock.updateBlockStatus(jid, 'unblock') // Unblock user
-```
-### Get Privacy Settings
-```ts
-const privacySettings = await sock.fetchPrivacySettings(true)
-console.log('privacy settings: ' + privacySettings)
-```
-### Get BlockList
-```ts
-const response = await sock.fetchBlocklist()
-console.log(response)
-```
-### Update LastSeen Privacy
-```ts
-const value = 'all' // 'contacts' | 'contact_blacklist' | 'none'
-await sock.updateLastSeenPrivacy(value)
-```
-### Update Online Privacy
-```ts
-const value = 'all' // 'match_last_seen'
-await sock.updateOnlinePrivacy(value)
-```
-### Update Profile Picture Privacy
-```ts
-const value = 'all' // 'contacts' | 'contact_blacklist' | 'none'
-await sock.updateProfilePicturePrivacy(value)
-```
-### Update Status Privacy
-```ts
-const value = 'all' // 'contacts' | 'contact_blacklist' | 'none'
-await sock.updateStatusPrivacy(value)
-```
-### Update Read Receipts Privacy
-```ts
-const value = 'all' // 'none'
-await sock.updateReadReceiptsPrivacy(value)
-```
-### Update Groups Add Privacy
-```ts
-const value = 'all' // 'contacts' | 'contact_blacklist'
-await sock.updateGroupsAddPrivacy(value)
-```
-### Update Default Disappearing Mode
-
-- Like [this](#disappearing-messages), ephemeral can be:
-
-| Time  | Seconds        |
-|-------|----------------|
-| Remove | 0          |
-| 24h    | 86.400     |
-| 7d     | 604.800    |
-| 90d    | 7.776.000  |
-
-```ts
-const ephemeral = 86400
-await sock.updateDefaultDisappearingMode(ephemeral)
-```
-
-## Broadcast Lists & Stories
-
-### Send Broadcast & Stories
-- Messages can be sent to broadcasts & stories. You need to add the following message options in sendMessage, like this:
-```ts
-await sock.sendMessage(
-    jid,
-    {
-        image: {
-            url: url
-        },
-        caption: caption
-    },
-    {
-        backgroundColor: backgroundColor,
-        font: font,
-        statusJidList: statusJidList,
-        broadcast: true
-    }
-)
-```
-- Message body can be a `extendedTextMessage` or `imageMessage` or `videoMessage` or `voiceMessage`, see the [AnyRegularMessageContent type alias](https://baileys.wiki/docs/api/type-aliases/AnyRegularMessageContent/)
-- You can add `backgroundColor` and other options in the message options, see the [MiscMessageGenerationOptions type alias](https://baileys.wiki/docs/api/type-aliases/MiscMessageGenerationOptions/)
-- `broadcast: true` enables broadcast mode
-- `statusJidList`: a list of people that you can get which you need to provide, which are the people who will get this status message.
-
-- You can send messages to broadcast lists the same way you send messages to groups & individual chats.
-- Right now, WA Web does not support creating broadcast lists, but you can still delete them.
-- Broadcast IDs are in the format `12345678@broadcast`
-### Query a Broadcast List's Recipients & Name
-```ts
-const bList = await sock.getBroadcastListInfo('1234@broadcast')
-console.log (`list name: ${bList.name}, recps: ${bList.recipients}`)
-```
-
-## Writing Custom Functionality
-Baileys is written with custom functionality in mind. Instead of forking the project & re-writing the internals, you can simply write your own extensions.
-
-### Enabling Debug Level in Baileys Logs
-First, enable the logging of unhandled messages from WhatsApp by setting:
-```ts
-const sock = makeWASocket({
-    logger: P({ level: 'debug' }),
-})
-```
-This will enable you to see all sorts of messages WhatsApp sends in the console.
-
-### How Whatsapp Communicate With Us
-
-> [!TIP]
-> If you want to learn whatsapp protocol, we recommend to study about Libsignal Protocol and Noise Protocol
-
-- **Example:** Functionality to track the battery percentage of your phone. You enable logging and you'll see a message about your battery pop up in the console:
-    ```
-    {
-        "level": 10,
-        "fromMe": false,
-        "frame": {
-            "tag": "ib",
-            "attrs": {
-                "from": "@s.whatsapp.net"
-            },
-            "content": [
-                {
-                    "tag": "edge_routing",
-                    "attrs": {},
-                    "content": [
-                        {
-                            "tag": "routing_info",
-                            "attrs": {},
-                            "content": {
-                                "type": "Buffer",
-                                "data": [8,2,8,5]
-                            }
-                        }
-                    ]
-                }
-            ]
-        },
-        "msg":"communication"
-    }
-    ```
-
-The `'frame'` is what the message received is, it has three components:
-- `tag` -- what this frame is about (eg. message will have 'message')
-- `attrs` -- a string key-value pair with some metadata (contains ID of the message usually)
-- `content` -- the actual data (eg. a message node will have the actual message content in it)
-- read more about this format [here](/src/WABinary/readme.md)
-
-### Register a Callback for Websocket Events
-
-> [!TIP]
-> Recommended to see `onMessageReceived` function in `socket.ts` file to understand how websockets events are fired
-
-```ts
-// for any message with tag 'edge_routing'
-sock.ws.on('CB:edge_routing', (node: BinaryNode) => { })
-
-// for any message with tag 'edge_routing' and id attribute = abcd
-sock.ws.on('CB:edge_routing,id:abcd', (node: BinaryNode) => { })
-
-// for any message with tag 'edge_routing', id attribute = abcd & first content node routing_info
-sock.ws.on('CB:edge_routing,id:abcd,routing_info', (node: BinaryNode) => { })
-```
-
-# License
-Copyright (c) 2026 Rajeh Taher/WhiskeySockets
-
-Licensed under the MIT License:
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-Thus, the maintainers of the project can't be held liable for any potential misuse of this project.
+- **Original Library**: [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) — thank you to Rajeh Taher, purpshell, jlucaso1, adiwajshing, and all upstream contributors.
+- **Lakiya Baileys (`lakiya-md`) Author**: **Mr lakiya** ([GitHub](https://github.com/laksidunimsara20081-cmd/Baileys-lakiya)).
+- **License**: MIT — see [LICENSE](LICENSE).

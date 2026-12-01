@@ -14,6 +14,7 @@ import type {
 } from '../Types'
 import {
 	aggregateMessageKeysNotFromMe,
+	AntiBanRateLimiter,
 	assertMediaContent,
 	assertMeId,
 	bindWaitForEvent,
@@ -33,6 +34,7 @@ import {
 	MessageRetryManager,
 	normalizeMessageContent,
 	parseAndInjectE2ESessions,
+	resolvePerformanceProfile,
 	unixTimestampSeconds
 } from '../Utils'
 import { getUrlInfo } from '../Utils/link-preview'
@@ -194,10 +196,16 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 	 */
 	const inFlightTcTokenIssuance = new Set<string>()
 
+	const perfProfile = resolvePerformanceProfile(config.performanceMode, config)
+	const antiBanLimiter = new AntiBanRateLimiter(config.antiBan)
+
 	const userDevicesCache =
 		config.userDevicesCache ||
 		new NodeCache<JidWithDevice[]>({
 			stdTTL: DEFAULT_CACHE_TTLS.USER_DEVICES, // 5 minutes
+			maxKeys: perfProfile.userDevicesMaxKeys,
+			checkperiod: 120,
+			deleteOnExpire: true,
 			useClones: false
 		})
 	/** Serializes writes to userDevicesCache across USync refresh and device-notification handling. */
@@ -761,6 +769,10 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				device,
 				jid: participant.jid
 			})
+		}
+
+		if (!isRetryResend && additionalAttributes?.['category'] !== 'peer') {
+			await antiBanLimiter.beforeSend(destinationJid)
 		}
 
 		await authState.keys.transaction(async () => {
@@ -1375,6 +1387,8 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
 	return {
 		...sock,
+		antiBanLimiter,
+		getAntiBanStatus: () => antiBanLimiter.getStatus(),
 		userDevicesCache,
 		devicesMutex,
 		issuePrivacyTokens,

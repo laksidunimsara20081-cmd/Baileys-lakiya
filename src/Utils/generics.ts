@@ -242,17 +242,15 @@ export const fetchLatestBaileysVersion = async (options: RequestInit = {}) => {
 		const response = await fetch(URL, {
 			dispatcher: options.dispatcher,
 			method: 'GET',
-			headers: options.headers
+			headers: options.headers,
+			signal: options.signal ?? AbortSignal.timeout(10_000)
 		})
 		if (!response.ok) {
 			throw new Boom(`Failed to fetch latest Baileys version: ${response.statusText}`, { statusCode: response.status })
 		}
 
 		const text = await response.text()
-		// Extract version from line 7 (const version = [...])
-		const lines = text.split('\n')
-		const versionLine = lines[6] // Line 7 (0-indexed)
-		const versionMatch = versionLine!.match(/const version = \[(\d+),\s*(\d+),\s*(\d+)\]/)
+		const versionMatch = text.match(/const\s+version\s*=\s*\[(\d+),\s*(\d+),\s*(\d+)\]/)
 
 		if (versionMatch) {
 			const version = [parseInt(versionMatch[1]!), parseInt(versionMatch[2]!), parseInt(versionMatch[3]!)] as WAVersion
@@ -291,7 +289,8 @@ export const fetchLatestWaWebVersion = async (options: RequestInit = {}) => {
 		const response = await fetch('https://web.whatsapp.com/sw.js', {
 			...options,
 			method: 'GET',
-			headers
+			headers,
+			signal: options.signal ?? AbortSignal.timeout(10_000)
 		})
 
 		if (!response.ok) {

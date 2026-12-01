@@ -40,7 +40,9 @@ import {
 	getNextPreKeysNode,
 	makeEventBuffer,
 	makeNoiseHandler,
+	normalizeCustomPairingCode,
 	promiseTimeout,
+	sanitizePairingPhoneNumber,
 	signedKeyPair,
 	xmppSignedPreKey
 } from '../Utils'
@@ -113,13 +115,14 @@ export const makeSocket = (config: SocketConfig) => {
 		)
 	}
 
-	const url = typeof waWebSocketUrl === 'string' ? new URL(waWebSocketUrl) : waWebSocketUrl
+	// Always clone waWebSocketUrl so reconnects never mutate a caller-supplied URL instance
+	const url = new URL(typeof waWebSocketUrl === 'string' ? waWebSocketUrl : waWebSocketUrl.toString())
 
 	if (config.mobile || url.protocol === 'tcp:') {
 		throw new Boom('Mobile API is not supported anymore', { statusCode: DisconnectReason.loggedOut })
 	}
 
-	if (url.protocol === 'wss' && authState?.creds?.routingInfo) {
+	if (url.protocol === 'wss:' && !config.disableStickyRouting && authState?.creds?.routingInfo) {
 		url.searchParams.append('ED', authState.creds.routingInfo.toString('base64url'))
 	}
 
@@ -648,6 +651,18 @@ export const makeSocket = (config: SocketConfig) => {
 			} catch {}
 		}
 
+		const statusCode = error instanceof Boom ? error.output?.statusCode : undefined
+		if (
+			statusCode === DisconnectReason.connectionFailure ||
+			statusCode === 403 ||
+			statusCode === DisconnectReason.badSession
+		) {
+			if (authState?.creds?.routingInfo) {
+				authState.creds.routingInfo = undefined
+				ev.emit('creds.update', { routingInfo: undefined })
+			}
+		}
+
 		for (const handler of socketEndHandlers) {
 			try {
 				await handler(error)
@@ -762,16 +777,16 @@ export const makeSocket = (config: SocketConfig) => {
 	}
 
 	const requestPairingCode = async (phoneNumber: string, customPairingCode?: string): Promise<string> => {
-		const pairingCode = customPairingCode ?? bytesToCrockford(randomBytes(5))
+		const sanitizedPhone = sanitizePairingPhoneNumber(phoneNumber)
+		const normalizedCustom = normalizeCustomPairingCode(customPairingCode)
+		const pairingCode = normalizedCustom ?? bytesToCrockford(randomBytes(5))
 
-		if (customPairingCode && customPairingCode?.length !== 8) {
-			throw new Error('Custom pairing code must be exactly 8 chars')
-		}
+		await waitForSocketOpen()
 
 		authState.creds.pairingCode = pairingCode
 
 		authState.creds.me = {
-			id: jidEncode(phoneNumber, 's.whatsapp.net'),
+			id: jidEncode(sanitizedPhone, 's.whatsapp.net'),
 			name: '~'
 		}
 		ev.emit('creds.update', authState.creds)
@@ -1007,7 +1022,7 @@ export const makeSocket = (config: SocketConfig) => {
 	})
 
 	ws.on('CB:ib,,offline_preview', async (node: BinaryNode) => {
-		logger.info('offline preview received', JSON.stringify(node))
+		logger.debug({ tag: node.tag }, 'offline preview received')
 		await sendNode({
 			tag: 'ib',
 			attrs: {},

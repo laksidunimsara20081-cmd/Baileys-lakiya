@@ -1,7 +1,9 @@
 import type { Agent } from 'https'
 import type { URL } from 'url'
 import { proto } from '../../WAProto/index.js'
+import type { AntiBanConfig } from '../Utils/anti-ban'
 import type { ILogger } from '../Utils/logger'
+import type { PerformanceMode } from '../Utils/performance'
 import type { AuthenticationState, LIDMapping, SignalAuthState, TransactionCapabilityOptions } from './Auth'
 import type { GroupMetadata } from './GroupMetadata'
 import { type MediaConnInfo, type WAMessageKey } from './Message'
@@ -150,4 +152,22 @@ export type SocketConfig = {
 		logger: ILogger,
 		pnToLIDFunc?: (jids: string[]) => Promise<LIDMapping[] | undefined>
 	) => SignalRepositoryWithLIDStore
+
+	/** Performance preset controlling memory bounds and cache sizes ('balanced' | 'high' | 'low-memory') */
+	performanceMode?: PerformanceMode
+
+	/** TTL in milliseconds for incoming stanza deduplication (default per performanceMode) */
+	dedupTTL?: number
+
+	/** Maximum entries stored in incoming stanza deduplication cache */
+	dedupMax?: number
+
+	/** Built-in groupMetadata cache TTL in milliseconds */
+	groupMetadataCacheTTL?: number
+
+	/** Disable appending stored routingInfo edge-routing query parameter on wss connections */
+	disableStickyRouting?: boolean
+
+	/** Anti-ban rate limiter and human-pacing protection options */
+	antiBan?: Partial<AntiBanConfig>
 }

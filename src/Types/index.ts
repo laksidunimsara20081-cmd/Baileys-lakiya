@@ -35,6 +35,7 @@ export enum DisconnectReason {
 	restartRequired = 515,
 	multideviceMismatch = 411,
 	forbidden = 403,
+	connectionFailure = 405,
 	unavailableService = 503
 }
 

@@ -1,8 +1,9 @@
 import { Boom } from '@hapi/boom'
+import { LRUCache } from 'lru-cache'
 import { proto } from '../../WAProto/index.js'
 import type { GroupMetadata, GroupParticipant, ParticipantAction, SocketConfig, WAMessageKey } from '../Types'
 import { WAMessageAddressingMode, WAMessageStubType } from '../Types'
-import { generateMessageIDV2, unixTimestampSeconds } from '../Utils'
+import { generateMessageIDV2, RequestCoalescer, resolvePerformanceProfile, unixTimestampSeconds } from '../Utils'
 import {
 	type BinaryNode,
 	getBinaryNodeChild,
@@ -19,6 +20,15 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 	const sock = makeChatsSocket(config)
 	const { authState, ev, query, upsertMessage } = sock
 
+	const perfProfile = resolvePerformanceProfile(config.performanceMode, config)
+	const groupMetadataCache = new LRUCache<string, GroupMetadata>({
+		max: perfProfile.groupMetadataMax,
+		ttl: perfProfile.groupMetadataCacheTTL,
+		ttlAutopurge: true,
+		updateAgeOnGet: true
+	})
+	const groupMetadataCoalescer = new RequestCoalescer<GroupMetadata>()
+
 	const groupQuery = async (jid: string, type: 'get' | 'set', content: BinaryNode[]) =>
 		query({
 			tag: 'iq',
@@ -31,8 +41,18 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 		})
 
 	const groupMetadata = async (jid: string) => {
-		const result = await groupQuery(jid, 'get', [{ tag: 'query', attrs: { request: 'interactive' } }])
-		return extractGroupMetadata(result)
+		const normalizedJid = jidNormalizedUser(jid)
+		const cached = groupMetadataCache.get(normalizedJid)
+		if (cached) {
+			return cached
+		}
+
+		return groupMetadataCoalescer.run(normalizedJid, async () => {
+			const result = await groupQuery(jid, 'get', [{ tag: 'query', attrs: { request: 'interactive' } }])
+			const meta = extractGroupMetadata(result)
+			groupMetadataCache.set(normalizedJid, meta)
+			return meta
+		})
 	}
 
 	const groupFetchAllParticipating = async () => {
@@ -65,6 +85,7 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 					content: [groupNode]
 				})
 				data[meta.id] = meta
+				groupMetadataCache.set(jidNormalizedUser(meta.id), meta)
 			}
 		}
 
@@ -73,6 +94,36 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 
 		return data
 	}
+
+	ev.on('groups.upsert', groups => {
+		for (const group of groups) {
+			if (group.id) {
+				groupMetadataCache.set(jidNormalizedUser(group.id), group)
+			}
+		}
+	})
+
+	ev.on('groups.update', updates => {
+		for (const update of updates) {
+			if (!update.id) continue
+			const key = jidNormalizedUser(update.id)
+			const existing = groupMetadataCache.get(key)
+			if (existing) {
+				groupMetadataCache.set(key, { ...existing, ...update })
+			}
+		}
+	})
+
+	ev.on('group-participants.update', ({ id }) => {
+		if (id) {
+			groupMetadataCache.delete(jidNormalizedUser(id))
+		}
+	})
+
+	sock.registerSocketEndHandler(() => {
+		groupMetadataCache.clear()
+		groupMetadataCoalescer.clear()
+	})
 
 	sock.ws.on('CB:ib,,dirty', async (node: BinaryNode) => {
 		const { attrs } = getBinaryNodeChild(node, 'dirty')!
@@ -86,6 +137,7 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 
 	return {
 		...sock,
+		groupMetadataCache,
 		groupMetadata,
 		groupCreate: async (subject: string, participants: string[]) => {
 			const key = generateMessageIDV2()

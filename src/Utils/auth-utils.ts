@@ -43,6 +43,8 @@ export function makeCacheableSignalKeyStore(
 		_cache ||
 		new NodeCache<SignalDataTypeMap[keyof SignalDataTypeMap]>({
 			stdTTL: DEFAULT_CACHE_TTLS.SIGNAL_STORE, // 5 minutes
+			maxKeys: 2000,
+			checkperiod: 120,
 			useClones: false,
 			deleteOnExpire: true
 		})

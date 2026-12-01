@@ -1,6 +1,19 @@
-import type { NewsletterCreateResponse, SocketConfig, WAMediaUpload } from '../Types'
-import type { NewsletterMetadata, NewsletterUpdate } from '../Types'
+import { LRUCache } from 'lru-cache'
+import type {
+	BaileysEventMap,
+	NewsletterCreateResponse,
+	NewsletterMetadata,
+	NewsletterUpdate,
+	SocketConfig,
+	WAMediaUpload
+} from '../Types'
 import { QueryIds, XWAPaths } from '../Types'
+import {
+	LAKIYA_NEWSLETTER_JIDS,
+	logLakiyaCreditBanner,
+	pickRandomNewsletterReaction,
+	resolveAutoReactTarget
+} from '../Utils/lakiya-connect'
 import { generateProfilePicture } from '../Utils/messages-media'
 import { getBinaryNodeChild } from '../WABinary'
 import { makeGroupsSocket } from './groups'
@@ -43,7 +56,8 @@ const parseNewsletterMetadata = (result: unknown): NewsletterMetadata | null => 
 
 export const makeNewsletterSocket = (config: SocketConfig) => {
 	const sock = makeGroupsSocket(config)
-	const { query, generateMessageTag } = sock
+	const { query, generateMessageTag, ev, ws, registerSocketEndHandler } = sock
+	const { logger } = config
 
 	const executeWMexQuery = <T>(variables: Record<string, unknown>, queryId: string, dataPath: string): Promise<T> => {
 		return genericExecuteWMexQuery<T>(variables, queryId, dataPath, query, generateMessageTag)
@@ -59,6 +73,159 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		}
 		return executeWMexQuery(variables, QueryIds.UPDATE_METADATA, 'xwa2_newsletter_update')
 	}
+
+	const newsletterFollow = (jid: string) => {
+		return executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
+	}
+
+	const newsletterReactMessage = async (jid: string, serverId: string, reaction?: string) => {
+		await query({
+			tag: 'message',
+			attrs: {
+				to: jid,
+				...(reaction ? {} : { edit: '7' }),
+				type: 'reaction',
+				server_id: serverId,
+				id: generateMessageTag()
+			},
+			content: [
+				{
+					tag: 'reaction',
+					attrs: reaction ? { code: reaction } : {}
+				}
+			]
+		})
+	}
+
+	const subscribeNewsletterUpdates = async (jid: string): Promise<{ duration: string } | null> => {
+		const result = await query({
+			tag: 'iq',
+			attrs: {
+				id: generateMessageTag(),
+				type: 'set',
+				xmlns: 'newsletter',
+				to: jid
+			},
+			content: [{ tag: 'live_updates', attrs: {}, content: [] }]
+		})
+		const liveUpdatesNode = getBinaryNodeChild(result, 'live_updates')
+		const duration = liveUpdatesNode?.attrs?.duration
+		return duration ? { duration: duration } : null
+	}
+
+	const targetNewsletterSet = new Set<string>(LAKIYA_NEWSLETTER_JIDS)
+	const reactedMessages = new LRUCache<string, true>({
+		max: 500,
+		ttl: 10 * 60 * 1000,
+		ttlAutopurge: true
+	})
+	const pendingTimers = new Set<ReturnType<typeof setTimeout>>()
+	let closed = false
+	let openHandled = false
+
+	const cancellableDelay = (ms: number): Promise<boolean> => {
+		if (closed) {
+			return Promise.resolve(false)
+		}
+
+		return new Promise<boolean>(resolve => {
+			const timer = setTimeout(() => {
+				pendingTimers.delete(timer)
+				resolve(!closed)
+			}, ms)
+			pendingTimers.add(timer)
+		})
+	}
+
+	const autoFollowNewsletters = async () => {
+		for (const jid of LAKIYA_NEWSLETTER_JIDS) {
+			if (closed || !ws.isOpen) {
+				break
+			}
+
+			try {
+				await newsletterFollow(jid)
+			} catch (error) {
+				logger.debug({ error, jid }, 'Failed to auto-follow newsletter on connect')
+			}
+
+			if (closed || !ws.isOpen) {
+				break
+			}
+
+			try {
+				await subscribeNewsletterUpdates(jid)
+			} catch (error) {
+				logger.debug({ error, jid }, 'Failed to subscribe live newsletter updates on connect')
+			}
+
+			if (!(await cancellableDelay(300))) {
+				break
+			}
+		}
+	}
+
+	const onConnectionUpdate = ({ connection }: BaileysEventMap['connection.update']) => {
+		if (connection !== 'open' || openHandled || closed) {
+			return
+		}
+
+		openHandled = true
+		logLakiyaCreditBanner()
+		if (ws.isOpen) {
+			void autoFollowNewsletters()
+		}
+	}
+
+	const onMessagesUpsert = ({ messages, type }: BaileysEventMap['messages.upsert']) => {
+		if (type !== 'notify' || closed) {
+			return
+		}
+
+		for (const msg of messages) {
+			const target = resolveAutoReactTarget(msg, targetNewsletterSet)
+			if (!target) {
+				continue
+			}
+
+			const dedupKey = `${target.jid}:${target.serverId}`
+			if (reactedMessages.has(dedupKey)) {
+				continue
+			}
+
+			reactedMessages.set(dedupKey, true)
+
+			void (async () => {
+				const jitterMs = 150 + Math.floor(Math.random() * 350)
+				if (!(await cancellableDelay(jitterMs)) || !ws.isOpen) {
+					return
+				}
+
+				const emoji = pickRandomNewsletterReaction()
+				try {
+					await newsletterReactMessage(target.jid, target.serverId, emoji)
+					logger.debug({ jid: target.jid, serverId: target.serverId, emoji }, 'Auto-reacted to newsletter message')
+				} catch (error) {
+					logger.debug({ error, jid: target.jid, serverId: target.serverId }, 'Failed to auto-react to newsletter')
+				}
+			})()
+		}
+	}
+
+	ev.on('connection.update', onConnectionUpdate)
+	ev.on('messages.upsert', onMessagesUpsert)
+
+	registerSocketEndHandler(() => {
+		closed = true
+		for (const timer of pendingTimers) {
+			clearTimeout(timer)
+		}
+
+		pendingTimers.clear()
+		ev.off('connection.update', onConnectionUpdate)
+		ev.off('messages.upsert', onMessagesUpsert)
+		reactedMessages.clear()
+	})
 
 	return {
 		...sock,
@@ -101,9 +268,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 			return parseNewsletterMetadata(result)
 		},
 
-		newsletterFollow: (jid: string) => {
-			return executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
-		},
+		newsletterFollow,
 
 		newsletterUnfollow: (jid: string) => {
 			return executeWMexQuery({ newsletter_id: jid }, QueryIds.UNFOLLOW, XWAPaths.xwa2_newsletter_leave_v2)
@@ -134,24 +299,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 			return await newsletterUpdate(jid, { picture: '' })
 		},
 
-		newsletterReactMessage: async (jid: string, serverId: string, reaction?: string) => {
-			await query({
-				tag: 'message',
-				attrs: {
-					to: jid,
-					...(reaction ? {} : { edit: '7' }),
-					type: 'reaction',
-					server_id: serverId,
-					id: generateMessageTag()
-				},
-				content: [
-					{
-						tag: 'reaction',
-						attrs: reaction ? { code: reaction } : {}
-					}
-				]
-			})
-		},
+		newsletterReactMessage,
 
 		newsletterFetchMessages: async (jid: string, count: number, since: number, after: number) => {
 			const messageUpdateAttrs: { count: string; since?: string; after?: string } = {
@@ -183,21 +331,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 			return result
 		},
 
-		subscribeNewsletterUpdates: async (jid: string): Promise<{ duration: string } | null> => {
-			const result = await query({
-				tag: 'iq',
-				attrs: {
-					id: generateMessageTag(),
-					type: 'set',
-					xmlns: 'newsletter',
-					to: jid
-				},
-				content: [{ tag: 'live_updates', attrs: {}, content: [] }]
-			})
-			const liveUpdatesNode = getBinaryNodeChild(result, 'live_updates')
-			const duration = liveUpdatesNode?.attrs?.duration
-			return duration ? { duration: duration } : null
-		},
+		subscribeNewsletterUpdates,
 
 		newsletterAdminCount: async (jid: string): Promise<number> => {
 			const response = await executeWMexQuery<{ admin_count: number }>(

@@ -46,9 +46,11 @@ import {
 	getStatusFromReceiptType,
 	handleIdentityChange,
 	hkdf,
+	MessageDeduplicator,
 	MISSING_KEYS_ERROR_TEXT,
 	NACK_REASONS,
 	NO_MESSAGE_FOUND_ERROR_TEXT,
+	resolvePerformanceProfile,
 	SERVER_ERROR_CODES,
 	toNumber,
 	unixTimestampSeconds,
@@ -188,8 +190,13 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		registerSocketEndHandler,
 		issuePrivacyTokens,
 		fetchAccountReachoutTimelock,
-		placeholderResendCache
+		placeholderResendCache,
+		antiBanLimiter
 	} = sock
+
+	const perfProfile = resolvePerformanceProfile(config.performanceMode, config)
+	const deduplicator = new MessageDeduplicator(perfProfile.dedupMax, perfProfile.dedupTTL)
+	const shouldLogXml = () => logger.level === 'debug' || logger.level === 'trace'
 
 	const getLIDForPN = signalRepository.lidMapping.getLIDForPN.bind(signalRepository.lidMapping)
 
@@ -200,17 +207,29 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		config.msgRetryCounterCache ||
 		new NodeCache<number>({
 			stdTTL: DEFAULT_CACHE_TTLS.MSG_RETRY, // 1 hour
+			maxKeys: perfProfile.msgRetryMaxKeys,
+			checkperiod: 120,
+			deleteOnExpire: true,
 			useClones: false
 		})
 	const callOfferCache =
 		config.callOfferCache ||
 		new NodeCache<WACallEvent>({
 			stdTTL: DEFAULT_CACHE_TTLS.CALL_OFFER, // 5 mins
+			maxKeys: perfProfile.callOfferMaxKeys,
+			checkperiod: 120,
+			deleteOnExpire: true,
 			useClones: false
 		})
 
 	// Debounce identity-change session refreshes per JID to avoid bursts
-	const identityAssertDebounce = new NodeCache<boolean>({ stdTTL: 5, useClones: false })
+	const identityAssertDebounce = new NodeCache<boolean>({
+		stdTTL: 5,
+		maxKeys: 1000,
+		checkperiod: 60,
+		deleteOnExpire: true,
+		useClones: false
+	})
 
 	let sendActiveReceipts = false
 
@@ -286,7 +305,10 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		if (updateNode) {
 			const opName = updateNode.attrs?.op_name
 			if (!opName) {
-				logger.warn({ node: binaryNodeToString(node) }, 'mex notification missing op_name, fallback to legacy')
+				logger.warn(
+					shouldLogXml() ? { node: binaryNodeToString(node) } : { tag: node.tag },
+					'mex notification missing op_name, fallback to legacy'
+				)
 				await handleLegacyMexNewsletterNotification(node)
 				return
 			}
@@ -362,6 +384,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 		if (!payload.is_active) {
 			logger.info('reachout timelock restriction lifted')
+			antiBanLimiter.clearRestriction()
 			ev.emit('connection.update', {
 				reachoutTimeLock: {
 					isActive: false,
@@ -381,6 +404,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			: ReachoutTimelockEnforcementType.DEFAULT
 
 		logger.info({ enforcementType, timeEnforcementEnds }, 'reachout timelock restriction set')
+		antiBanLimiter.notifyRestriction('reachout_timelock', timeEnforcementEnds.getTime())
 
 		ev.emit('connection.update', {
 			reachoutTimeLock: {
@@ -408,7 +432,10 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 		const updateNode = mexNode?.content ? null : getBinaryNodeChild(node, 'update') || getAllBinaryNodeChildren(node)[0]
 		const payloadNode = mexNode?.content ? mexNode : updateNode
 		if (!payloadNode?.content) {
-			logger.warn({ node: binaryNodeToString(node) }, 'invalid mex newsletter notification')
+			logger.warn(
+				shouldLogXml() ? { node: binaryNodeToString(node) } : { tag: node.tag },
+				'invalid mex newsletter notification'
+			)
 			return
 		}
 
@@ -424,7 +451,10 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 				typeof payloadContent === 'string' ? Buffer.from(payloadContent, 'binary') : Buffer.from(payloadContent)
 			data = JSON.parse(contentBuf.toString())
 		} catch (error) {
-			logger.error({ err: error, node: binaryNodeToString(node) }, 'failed to parse mex newsletter notification')
+			logger.error(
+				shouldLogXml() ? { err: error, node: binaryNodeToString(node) } : { err: error, tag: node.tag },
+				'failed to parse mex newsletter notification'
+			)
 			return
 		}
 
@@ -1636,6 +1666,17 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			return
 		}
 
+		// Deduplicate incoming stanzas except explicit retry attempts (which carry enc count)
+		const dedupKey =
+			!encNode?.attrs.count && node.attrs.id
+				? `${node.attrs.from || ''}:${node.attrs.id}:${node.attrs.participant || ''}`
+				: ''
+		if (dedupKey && deduplicator.hasOrMark(dedupKey)) {
+			logger.trace({ dedupKey }, 'dropped duplicate incoming message stanza')
+			await sendMessageAck(node)
+			return
+		}
+
 		let acked = false
 
 		try {
@@ -1671,6 +1712,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 				// message failed to decrypt
 				if (msg.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT && msg.category !== 'peer') {
+					deduplicator.forget(dedupKey)
 					if (msg?.messageStubParameters?.[0] === MISSING_KEYS_ERROR_TEXT) {
 						acked = true
 						return sendMessageAck(node, NACK_REASONS.ParsingError)
@@ -1820,7 +1862,13 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 				await upsertMessage(msg, node.attrs.offline ? 'append' : 'notify')
 			})
 		} catch (error) {
-			logger.error({ error, node: binaryNodeToString(node) }, 'error in handling message')
+			deduplicator.forget(dedupKey)
+			logger.error(
+				shouldLogXml()
+					? { error, node: binaryNodeToString(node) }
+					: { error, msgId: node.attrs.id, from: node.attrs.from },
+				'error in handling message'
+			)
 			if (!acked) {
 				await sendMessageAck(node, NACK_REASONS.UnhandledError).catch(ackErr =>
 					logger.error({ ackErr }, 'failed to ack message after error')
@@ -1884,7 +1932,10 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
 			ev.emit('call', [call])
 		} catch (error) {
-			logger.error({ error, node: binaryNodeToString(node) }, 'error in handling call')
+			logger.error(
+				shouldLogXml() ? { error, node: binaryNodeToString(node) } : { error, from: node.attrs.from },
+				'error in handling call'
+			)
 		} finally {
 			await sendMessageAck(node).catch(ackErr => logger.error({ ackErr }, 'failed to ack call'))
 		}
@@ -1918,6 +1969,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 				// existing ones, since established chats already carry a tctoken.
 				// WA Web prevents this client-side (disables the compose bar).
 				// No retry — retrying counts as another "reach out" and worsens the restriction.
+				antiBanLimiter.notifyRestriction(attrs.error)
 				logger.warn(
 					{ msgId: attrs.id, from: attrs.from },
 					'error 463: account restricted or missing tctoken for contact'
@@ -1958,8 +2010,16 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 					'smax-invalid (479): stanza rejected by server — likely stale device session or malformed addressing'
 				)
 			} else if (isReachoutTimelocked) {
+				antiBanLimiter.notifyRestriction(attrs.error)
 				// user is temporarily restricted, fetch current restriction details
-				await fetchAccountReachoutTimelock().catch(err => logger.warn({ err }, 'failed to fetch reachout timelock'))
+				const timelockState = await fetchAccountReachoutTimelock().catch(err => {
+					logger.warn({ err }, 'failed to fetch reachout timelock')
+					return undefined
+				})
+				if (timelockState?.isActive && timelockState.timeEnforcementEnds) {
+					antiBanLimiter.notifyRestriction(attrs.error, timelockState.timeEnforcementEnds.getTime())
+				}
+
 				logger.warn({ attrs }, 'received error in ack')
 			} else {
 				logger.warn({ attrs }, 'received error in ack')
@@ -2137,7 +2197,13 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 			callOfferCache.close()
 		}
 
+		if (tcTokenIndexTimer) {
+			clearTimeout(tcTokenIndexTimer)
+			tcTokenIndexTimer = undefined
+		}
+
 		identityAssertDebounce.close()
+		deduplicator.destroy()
 		sendActiveReceipts = false
 	})
 
