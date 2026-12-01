@@ -1,0 +1,583 @@
+import crypto from 'crypto';
+import express from 'express';
+import mongoose from 'mongoose';
+
+const PASSWORD_PREFIX = 'ghost-air-';
+const SYNC_MS = Math.min(Math.max(parseInt(process.env.SETTINGS_SYNC_MINUTES || '2', 10) || 2, 1), 10) * 60 * 1000;
+const TOKEN_TTL_MS = 10 * 60 * 1000;  
+const MAX_FAILS = 5;                    
+const LOCK_MS = 15 * 60 * 1000;         
+const G = { MAIN: 'Main', AUTO: 'Automation', IMG: 'Images', TXT: 'Texts & Footers', LNK: 'Links & Lists' };
+const bool = (label) => ({ type: 'bool', label, group: G.AUTO });
+const url = (label) => ({ type: 'url', label, group: G.IMG, max: 500 });
+const text = (label, max, group = G.TXT) => ({ type: 'textarea', label, max, group });
+export const SETTINGS_SCHEMA = {
+    // Main
+    MODE:              { type: 'select', label: 'Bot Mode', options: ['public', 'private', 'inbox', 'groups'], group: G.MAIN },
+    PREFIX:            { type: 'text', label: 'Command Prefix', max: 3, group: G.MAIN },
+    BOT_NAME:          { type: 'text', label: 'Bot Name', max: 60, group: G.MAIN },
+    WELCOME_MESSAGE:   { ...bool('Welcome message'), group: G.MAIN },
+    AUTO_VIEW_STATUS:  bool('Auto view status'),
+    AUTO_LIKE_STATUS:  bool('Auto like status'),
+    AUTO_REPLY_STATUS: bool('Auto reply status'),
+    AUTO_RECORDING:    bool('Auto recording'),
+    AUTO_TYPING:       bool('Auto typing'),
+    AUTO_REACT:        bool('Auto react'),
+    ANTI_CALL:         bool('Anti call'),
+    ANTI_DELETE:       bool('Anti delete (deleted messages)'),
+    ANTI_DELETE_TO:    { type: 'select', label: 'Anti delete send to (me = bot number, chat = same chat)', options: ['me', 'chat'], group: G.AUTO },
+    READ_CMD:          bool('Read commands'),
+    ALLWAYS_OFFLINE:   bool('Always offline'),
+    MINI_IMAGE:        url('Mini image'),
+    CLOUD_IMAGE:       url('Cloud image'),
+    BOT_FOOTER:        text('Bot footer', 600),
+    MOVIE_FOOTER:      text('Movie footer', 300),
+    MOVIE_CAPTION:     text('Movie caption', 100),
+    GAME_FOOTER:       text('Game footer', 300),
+    GAME_CAPTION:      text('Game caption', 100),
+    CHANEL_FOOTER:     text('Channel footer', 300),
+    MGROUP_LINK:       { type: 'url', label: 'Group link', max: 300, group: G.LNK },
+    AUTO_LIKE_EMOJI:   { type: 'list', label: 'Auto-like emojis (comma separated)', max: 30, item: 'emoji', group: G.LNK },
+    SUDO_USERS:        { type: 'list', label: 'Sudo numbers (comma separated)', max: 50, item: 'number', group: G.LNK },
+    MOVIE_FORWARD_JIDS:{ type: 'list', label: 'Movie forward JIDs (comma separated)', max: 100, item: 'wajid', group: G.LNK }
+};
+
+const NEVER_PERSIST = new Set([
+    'API_KEY', 'API_MAIN_URL', 'API_MAIN_URL2', 'API_MAIN_URL3', 'OWNER_NUMBERS', 'OWNER_NUMBER',
+    'NEWSLETTER_JID', 'NEWSLETTER_MESSAGE_ID', 'ADMIN_LIST_PATH', 'MAX_RETRIES', 'OTP_EXPIRY'
+]);
+
+// ---------- DB ----------
+let SettingsModel = null;
+let settingsConn = null;
+
+const SettingsSchema = new mongoose.Schema({
+    number: { type: String, unique: true, required: true },
+    password: { type: String, required: true },      
+    settings: { type: Object, default: {} },
+    autoReplies: { type: [Object], default: [] }, 
+    schedules: { type: [Object], default: [] },         
+    timezone: { type: String, default: 'Asia/Colombo' },
+    migrated: { type: Boolean, default: false },    
+    createdAt: { type: Date, default: Date.now },
+    updatedAt: { type: Date, default: Date.now }
+});
+
+export async function initSettingsDB() {
+    const uri ='mongodb+srv://shenaltimira123456789_db_user:0yKijebfjCNLrPsi@cluster0.rd0swh3.mongodb.net/setting?retryWrites=true&w=majority';
+    if (!uri) {
+       
+        return false;
+    }
+    try {
+        settingsConn = await mongoose.createConnection(uri).asPromise();   
+        SettingsModel = settingsConn.model('BotSettings', SettingsSchema);
+      //  console.log('✅ Settings MongoDB connected');
+        return true;
+    } catch (e) {
+        console.error('❌ Settings MongoDB connection failed:', e.message);
+        return false;
+    }
+}
+export const settingsEnabled = () => !!SettingsModel;
+
+const SECRET =  'Lakshidu2008@*';
+const KEY = SECRET ? crypto.createHash('sha256').update(SECRET).digest() : null;
+if (!KEY) console.warn('⚠️ SETTINGS_SECRET නැත → passwords DB එකේ plain text ලෙස ගබඩා වේ. .env එකට SETTINGS_SECRET දාන්න.');
+
+function enc(text) {
+    if (!KEY) return text;
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', KEY, iv);
+    const data = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+    return `enc:${iv.toString('hex')}:${c.getAuthTag().toString('hex')}:${data.toString('hex')}`;
+}
+function dec(stored) {
+    if (!stored.startsWith('enc:')) return stored;
+    if (!KEY) throw new Error('SETTINGS_SECRET required');
+    const [, iv, tag, data] = stored.split(':');
+    const d = crypto.createDecipheriv('aes-256-gcm', KEY, Buffer.from(iv, 'hex'));
+    d.setAuthTag(Buffer.from(tag, 'hex'));
+    return Buffer.concat([d.update(Buffer.from(data, 'hex')), d.final()]).toString('utf8');
+}
+function generatePassword() {
+    const letters = 'abcdefghijklmnopqrstuvwxyz';
+    let s = '';
+    for (const b of crypto.randomBytes(12)) s += letters[b % 26];
+    return PASSWORD_PREFIX + s;
+}
+function safeEqual(a, b) {
+    const ha = crypto.createHash('sha256').update(String(a)).digest();
+    const hb = crypto.createHash('sha256').update(String(b)).digest();
+    return crypto.timingSafeEqual(ha, hb);
+}
+
+const clean = (n) => String(n || '').replace(/[^0-9]/g, '');
+
+export async function getOrCreateCredentials(number) {
+    if (!SettingsModel) return null;
+    const n = clean(number);
+    const doc = await SettingsModel.findOne({ number: n });
+    if (doc) return { password: dec(doc.password), isNew: false };
+    const password = generatePassword();
+    try {
+        await SettingsModel.create({ number: n, password: enc(password), settings: {} });
+        return { password, isNew: true };
+    } catch (e) {
+        if (e.code === 11000) {                      
+            const d = await SettingsModel.findOne({ number: n });
+            return { password: dec(d.password), isNew: false };
+        }
+        throw e;
+    }
+}
+
+export async function loadSavedSettings(number) {
+    if (!SettingsModel) return {};
+    try {
+        const doc = await SettingsModel.findOne({ number: clean(number) }, 'settings').lean();
+        return doc?.settings || {};
+    } catch (e) {
+        console.error('loadSavedSettings error:', e.message);
+        return {};
+    }
+}
+
+const lastSynced = new Map();   
+
+function persistable(cfg, defaults) {
+    const out = {};
+    for (const [k, v] of Object.entries(cfg || {})) {
+        if (NEVER_PERSIST.has(k) || v === undefined || typeof v === 'function') continue;
+        if (JSON.stringify(v) !== JSON.stringify(defaults[k])) out[k] = v;   // default එකට වඩා වෙනස් ඒවා විතරයි
+    }
+    return out;
+}
+
+
+export async function saveSettingsFromBot(number, fullConfig, defaults) {
+    if (!SettingsModel) return;
+    const n = clean(number);
+    try {
+        const mine = persistable(fullConfig, defaults);
+        const base = lastSynced.get(n) || {};
+        const dbNow = await loadSavedSettings(n);
+        const result = { ...dbNow };
+        const newBase = { ...base };
+        for (const k of new Set([...Object.keys(mine), ...Object.keys(base)])) {
+            const a = k in mine ? JSON.stringify(mine[k]) : undefined;
+            if (a !== base[k]) {                              // bot එක මේ key එක වෙනස් කළා
+                if (k in mine) { result[k] = mine[k]; newBase[k] = a; }
+                else { delete result[k]; delete newBase[k]; }
+            }
+        }
+        await SettingsModel.updateOne({ number: n }, { $set: { settings: result, updatedAt: new Date() } });
+     
+        lastSynced.set(n, newBase);
+    } catch (e) {
+        console.error('saveSettingsFromBot error:', e.message);
+    }
+}
+
+// ♻️ සියලු settings default වලට (automation rules / schedules / password එහෙමම තියෙනවා)
+export async function resetSettingsToDefault(number) {
+    const n = clean(number);
+    lastSynced.set(n, {});
+    if (!SettingsModel) return false;
+    await SettingsModel.updateOne(
+        { number: n },
+        { $set: { settings: {}, migrated: true, updatedAt: new Date() } }
+    );
+    return true;
+}
+
+export function markSynced(number, savedSettings) {
+    lastSynced.set(clean(number), Object.fromEntries(Object.entries(savedSettings).map(([k, v]) => [k, JSON.stringify(v)])));
+}
+
+export async function loadMergedConfig(number, legacy, defaults) {
+    const fallback = { ...defaults, ...(legacy || {}) };
+    if (!SettingsModel) return fallback;
+    const n = clean(number);
+    try {
+        const doc = await SettingsModel.findOne({ number: n }).lean();
+        if (!doc) return fallback;                      
+        let saved = doc.settings || {};
+        if (!doc.migrated) {
+            saved = { ...persistable(legacy, defaults), ...saved };
+            await SettingsModel.updateOne({ number: n }, { $set: { settings: saved, migrated: true } });
+        }
+        markSynced(n, saved);
+        return { ...defaults, ...saved };
+    } catch (e) {
+        console.error('loadMergedConfig error:', e.message);
+        return fallback;
+    }
+}
+
+
+function applyInPlace(target, defaults, saved) {
+    for (const k of Object.keys(SETTINGS_SCHEMA)) {
+        if (k in saved) target[k] = saved[k];
+        else if (k in defaults) target[k] = defaults[k];
+        else delete target[k];
+    }
+    for (const [k, v] of Object.entries(saved)) {
+        if (!(k in SETTINGS_SCHEMA) && !NEVER_PERSIST.has(k)) target[k] = v;
+    }
+}
+
+
+export function startSettingsSync(activeSockets, defaults) {
+    if (!SettingsModel) return;
+    startScheduler(activeSockets);
+    const seen = new Map();  
+    setInterval(async () => {
+        try {
+            const numbers = [...activeSockets.keys()];
+            if (!numbers.length) return;
+            const docs = await SettingsModel.find({ number: { $in: numbers } }, 'number settings updatedAt autoReplies schedules timezone').lean();
+            for (const d of docs) {
+                const t = new Date(d.updatedAt).getTime();
+                if (seen.get(d.number) === t) continue;
+                seen.set(d.number, t);
+                automationCache.set(d.number, { autoReplies: d.autoReplies || [], schedules: d.schedules || [], timezone: d.timezone || DEFAULT_TZ });
+                const entry = activeSockets.get(d.number);
+                if (!entry) continue;
+                entry.config = entry.config || {};
+                applyInPlace(entry.config, defaults, d.settings || {});
+                markSynced(d.number, d.settings || {});
+                console.log(`⚙️ Web settings applied for ${d.number}`);
+            }
+        } catch (e) {
+            console.error('Settings sync error:', e.message);
+        }
+    }, SYNC_MS).unref?.();
+}
+
+const PRIVATE_HOST = /^(localhost|0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|\[?f[cd]|.*\.(local|internal)$)/i;
+function checkUrl(v, max) {
+    if (v.length > max) throw new Error(`URL too long (max ${max})`);
+    let u;
+    try { u = new URL(v); } catch (e) { throw new Error('Invalid URL'); }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('URL must start with http:// or https://');
+    if (PRIVATE_HOST.test(u.hostname)) throw new Error('Private/local addresses are not allowed');
+    return u.toString() === v || u.toString() === v + '/' ? v : u.toString();
+}
+const toArray = (v) => Array.isArray(v) ? v : String(v || '').split(/[,\n]/);
+
+
+function validate(input, defaults) {
+    const out = {};
+    for (const [k, def] of Object.entries(SETTINGS_SCHEMA)) {
+        if (!(k in input)) continue;
+        const v = input[k];
+        try {
+            if (def.type === 'bool') {
+                if (v !== 'true' && v !== 'false' && typeof v !== 'boolean') throw new Error('invalid');
+                out[k] = String(v);
+            } else if (def.type === 'select') {
+                if (!def.options.includes(v)) throw new Error('invalid option');
+                out[k] = v;
+            } else if (def.type === 'text' || def.type === 'textarea') {
+                const s = String(v ?? '').replace(/\r/g, '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+                if (!s.trim()) { out[k] = null; continue; }
+                if (s.length > def.max) throw new Error(`max ${def.max} characters`);
+                out[k] = def.type === 'text' ? s.trim() : s;
+            } else if (def.type === 'url') {
+                const s = String(v ?? '').trim();
+                if (!s || s === defaults[k]) { out[k] = null; continue; }   // හිස් / default = reset
+                out[k] = checkUrl(s, def.max);
+            } else if (def.type === 'list') {
+                const items = toArray(v).map((x) => String(x).trim()).filter(Boolean);
+                if (items.length > def.max) throw new Error(`max ${def.max} items`);
+                const seen = new Set();
+                for (let i = 0; i < items.length; i++) {
+                    let it = items[i];
+                    if (def.item === 'number') { it = it.replace(/[^0-9]/g, ''); if (it.length < 6 || it.length > 20) throw new Error(`invalid number "${items[i]}"`); }
+                    else if (def.item === 'wajid') { if (!/^[0-9]+(-[0-9]+)?@(g\.us|s\.whatsapp\.net|newsletter|lid)$/.test(it)) throw new Error(`invalid JID "${items[i]}"`); }
+                    else if (def.item === 'jid') { if (!/^[0-9]+@newsletter$/.test(it)) throw new Error(`invalid JID "${items[i]}"`); }
+                    else if (it.length > 16) throw new Error(`invalid emoji "${items[i]}"`);
+                    items[i] = it;
+                }
+                out[k] = items.filter((x) => !seen.has(x) && seen.add(x));
+                if (!(k in defaults) && !out[k].length) { out[k] = null; }
+            }
+        } catch (e) {
+            throw new Error(`${def.label}: ${e.message}`);
+        }
+    }
+    return out;
+}
+
+const MAX_RULES = 30, MAX_SCHEDULES = 30, MAX_MSG = 1000;
+const DEFAULT_TZ = 'Asia/Colombo';
+const automationCache = new Map();  
+const newId = () => crypto.randomBytes(5).toString('hex');
+const okId = (v) => (typeof v === 'string' && /^[a-z0-9]{6,20}$/.test(v)) ? v : newId();
+const validTZ = (tz) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (e) { return false; } };
+
+function localNow(tz) {
+    const f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short' });
+    const p = Object.fromEntries(f.formatToParts(new Date()).map((x) => [x.type, x.value]));
+    return {
+        date: `${p.year}-${p.month}-${p.day}`,
+        hm: `${p.hour === '24' ? '00' : p.hour}:${p.minute}`,
+        wd: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday)
+    };
+}
+
+function toJid(raw) {
+    const t = String(raw || '').trim();
+    if (/^\d+(-\d+)?@g\.us$/.test(t)) return t;                    // group JID
+    const d = t.replace(/[^0-9]/g, '');
+    if (d.length < 8 || d.length > 15 || d.startsWith('0')) throw new Error('Number must include the country code (e.g. 94771234567)');
+    return `${d}@s.whatsapp.net`;
+}
+
+function validateAutomation(input, existing) {
+    const tz = String(input.timezone || DEFAULT_TZ);
+    if (!validTZ(tz)) throw new Error('Invalid timezone');
+
+    const rules = Array.isArray(input.autoReplies) ? input.autoReplies : [];
+    if (rules.length > MAX_RULES) throw new Error(`Auto reply: max ${MAX_RULES} rules`);
+    const autoReplies = rules.map((r, i) => {
+        const n = `Auto reply #${i + 1}`;
+        const trigger = String(r.trigger ?? '').trim();
+        const reply = String(r.reply ?? '').replace(/\r/g, '').trim();
+        if (!trigger || trigger.length > 100) throw new Error(`${n}: incoming message is required (max 100 chars)`);
+        if (!reply || reply.length > MAX_MSG) throw new Error(`${n}: reply is required (max ${MAX_MSG} chars)`);
+        const match = ['contains', 'exact', 'startsWith'].includes(r.match) ? r.match : 'contains';
+        const scope = ['both', 'private', 'group'].includes(r.scope) ? r.scope : 'both';
+        const cooldown = Math.min(Math.max(parseInt(r.cooldown, 10) || 0, 0), 3600);
+        return { id: okId(r.id), enabled: r.enabled !== false && r.enabled !== 'false', match, trigger, reply, scope, cooldown };
+    });
+
+    const items = Array.isArray(input.schedules) ? input.schedules : [];
+    if (items.length > MAX_SCHEDULES) throw new Error(`Scheduler: max ${MAX_SCHEDULES} schedules`);
+    const oldRun = new Map((existing || []).map((x) => [x.id, x.lastRun]));
+    const schedules = items.map((x, i) => {
+        const n = `Schedule #${i + 1}`;
+        let to;
+        try { to = toJid(x.to); } catch (e) { throw new Error(`${n}: ${e.message}`); }
+        const message = String(x.message ?? '').replace(/\r/g, '').trim();
+        if (!message || message.length > MAX_MSG) throw new Error(`${n}: message is required (max ${MAX_MSG} chars)`);
+        const time = String(x.time || '');
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error(`${n}: invalid time`);
+        const date = String(x.date || '');
+        if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(Date.parse(date)))) throw new Error(`${n}: invalid date`);
+        const days = [...new Set((Array.isArray(x.days) ? x.days : []).map(Number).filter((d) => d >= 0 && d <= 6))].sort();
+        const id = okId(x.id);
+        return { id, enabled: x.enabled !== false && x.enabled !== 'false', to, message, time, days, date, lastRun: oldRun.get(id) || '' };
+    });
+    return { autoReplies, schedules, timezone: tz };
+}
+
+export async function loadAutomation(number) {
+    if (!SettingsModel) return;
+    const n = clean(number);
+    try {
+        const d = await SettingsModel.findOne({ number: n }, 'autoReplies schedules timezone').lean();
+        if (d) automationCache.set(n, { autoReplies: d.autoReplies || [], schedules: d.schedules || [], timezone: d.timezone || DEFAULT_TZ });
+    } catch (e) { console.error('loadAutomation error:', e.message); }
+}
+
+const replyCooldown = new Map();   // number|chat|rule -> timestamp
+
+function fill(text, ctx, tz) {
+    const t = localNow(tz);
+    return text.replace(/\{(name|number|time|date)\}/gi, (_, k) => ({
+        name: ctx.name, number: ctx.number, time: t.hm, date: t.date
+    })[k.toLowerCase()] || '');
+}
+
+export function attachAutoReply(socket, number, getPrefix) {
+    const n = clean(number);
+    socket.ev.on('messages.upsert', async ({ messages, type }) => {
+        try {
+            if (type !== 'notify') return;
+            const msg = messages?.[0];
+            const jid = msg?.key?.remoteJid;
+            if (!msg?.message || msg.key.fromMe || !jid) return;
+            if (jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return;
+            const ts = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
+            if (ts && Date.now() / 1000 - ts > 60) return;                    // පරණ (history) messages නොසලකයි
+
+            const m = msg.message;
+            const text = String(m.conversation || m.extendedTextMessage?.text || '').trim();
+            if (!text) return;
+            const prefix = getPrefix() || '.';
+            if (text.startsWith(prefix)) return;                               // bot commands වලට බාධා නොකරයි
+
+            const auto = automationCache.get(n);
+            if (!auto?.autoReplies?.length) return;
+            const isGroup = jid.endsWith('@g.us');
+            const low = text.toLowerCase();
+            const rule = auto.autoReplies.find((r) => {
+                if (!r.enabled) return false;
+                if (r.scope === 'private' && isGroup) return false;
+                if (r.scope === 'group' && !isGroup) return false;
+                const t = r.trigger.toLowerCase();
+                return r.match === 'exact' ? low === t : r.match === 'startsWith' ? low.startsWith(t) : low.includes(t);
+            });
+            if (!rule) return;
+
+            const key = `${n}|${jid}|${rule.id}`;
+            const now = Date.now();
+            if (rule.cooldown && now - (replyCooldown.get(key) || 0) < rule.cooldown * 1000) return;
+            replyCooldown.set(key, now);
+            if (replyCooldown.size > 3000) for (const [k, t] of replyCooldown) if (now - t > 3600e3) replyCooldown.delete(k);
+
+            const who = (msg.key.participant || jid).split('@')[0].split(':')[0];
+            await new Promise((r) => setTimeout(r, 800));
+            await socket.sendMessage(jid, { text: fill(rule.reply, { name: msg.pushName || '', number: who }, auto.timezone || DEFAULT_TZ) }, { quoted: msg });
+        } catch (e) {
+            console.error('Auto reply error:', e.message);
+        }
+    });
+}
+
+// ---------- Scheduler ----------
+const fired = new Set();
+
+function startScheduler(activeSockets) {
+    setInterval(async () => {
+        try {
+            for (const [number, entry] of activeSockets) {
+                const auto = automationCache.get(number);
+                if (!auto?.schedules?.length || !entry?.socket) continue;
+                const now = localNow(auto.timezone || DEFAULT_TZ);
+                const stamp = `${now.date} ${now.hm}`;
+                for (const sc of auto.schedules) {
+                    if (!sc.enabled || sc.time !== now.hm) continue;
+                    const dayOk = sc.date ? sc.date === now.date : (!sc.days?.length || sc.days.includes(now.wd));
+                    if (!dayOk) continue;
+                    const fk = `${number}|${sc.id}|${stamp}`;
+                    if (fired.has(fk)) continue;
+                    fired.add(fk);
+                    // DB එකේ atomic claim → restart / app කිහිපයක් තිබුණත් එකම විනාඩියට දෙපාරක් නොයයි
+                    const claim = await SettingsModel.collection.updateOne(
+                        { number, schedules: { $elemMatch: { id: sc.id, lastRun: { $ne: stamp } } } },
+                        { $set: { 'schedules.$.lastRun': stamp, ...(sc.date ? { 'schedules.$.enabled': false } : {}) } }
+                    );
+                    if (claim.modifiedCount !== 1) continue;
+                    try {
+                        await entry.socket.sendMessage(sc.to, { text: fill(sc.message, { name: '', number: sc.to.split('@')[0] }, auto.timezone || DEFAULT_TZ) });
+                        console.log(`⏰ Scheduled message sent: ${number} → ${sc.to}`);
+                    } catch (e) {
+                        console.error(`⏰ Scheduled send failed (${number} → ${sc.to}):`, e.message);
+                    }
+                    await new Promise((r) => setTimeout(r, 2500)); 
+                }
+            }
+            if (fired.size > 2000) fired.clear();
+        } catch (e) {
+            console.error('Scheduler error:', e.message);
+        }
+    }, 20 * 1000).unref?.();
+}
+
+const tokens = new Map();   
+export async function resetPassword(number) {
+    if (!SettingsModel) return null;
+    const n = clean(number);
+    const cur = await getOrCreateCredentials(n);          
+    if (!cur) return null;
+    const password = generatePassword();
+    await SettingsModel.updateOne({ number: n }, { $set: { password: enc(password) } });
+    for (const [t, v] of tokens) if (v.number === n) tokens.delete(t);
+    return password;
+}
+
+// ---------- ROUTES ----------
+export function setupSettingsRoutes(router, { defaults, activeSockets }) {
+    const fails = new Map();     // ip|number -> { count, until }
+
+    setInterval(() => {
+        const now = Date.now();
+        for (const [t, v] of tokens) if (v.exp < now) tokens.delete(t);
+        for (const [k, v] of fails) if (v.until < now && v.count < MAX_FAILS) fails.delete(k);
+    }, 5 * 60 * 1000).unref?.();
+
+    const json = express.json({ limit: '20kb' });
+
+    function auth(req, res, next) {
+        const t = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+        const s = tokens.get(t);
+        if (!s || s.exp < Date.now()) return res.status(401).json({ status: false, message: 'Session expired. Login again.' });
+        req.sNumber = s.number;
+        next();
+    }
+
+    const view = (saved) => {
+        const values = {};
+        for (const k of Object.keys(SETTINGS_SCHEMA)) values[k] = k in saved ? saved[k] : (defaults[k] ?? (SETTINGS_SCHEMA[k].type === 'list' ? [] : ''));
+        return values;
+    };
+
+    router.post('/settings/login', json, async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        if (!SettingsModel) return res.status(503).json({ status: false, message: 'Settings system is disabled' });
+        const number = clean(req.body?.number);
+        const password = String(req.body?.password || '');
+        const fk = `${req.ip}|${number}`;
+        const f = fails.get(fk);
+        if (f && f.count >= MAX_FAILS && f.until > Date.now()) {
+            return res.status(429).json({ status: false, message: 'Too many attempts. Try again later.' });
+        }
+        const doc = number ? await SettingsModel.findOne({ number }).lean() : null;
+        let ok = false;
+        try { ok = !!doc && safeEqual(dec(doc.password), password); } catch (e) {}
+        if (!ok) {
+            const c = (f?.count || 0) + 1;
+            fails.set(fk, { count: c, until: Date.now() + LOCK_MS });
+            return res.status(401).json({ status: false, message: 'Invalid number or password' });
+        }
+        fails.delete(fk);
+        const token = crypto.randomBytes(24).toString('hex');
+        tokens.set(token, { number, exp: Date.now() + TOKEN_TTL_MS });
+        res.json({
+            status: true, token, number,
+            online: activeSockets.has(number),
+            schema: SETTINGS_SCHEMA,
+            values: view(doc.settings || {}),
+            automation: { autoReplies: doc.autoReplies || [], schedules: doc.schedules || [], timezone: doc.timezone || DEFAULT_TZ },
+            applyWithinMinutes: SYNC_MS / 60000
+        });
+    });
+
+    router.post('/settings/save', json, auth, async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        try {
+            const clean_ = validate(req.body?.values || {}, defaults);
+            const doc = await SettingsModel.findOne({ number: req.sNumber }, 'settings').lean();
+            const merged = { ...(doc?.settings || {}) };
+            for (const [k, v] of Object.entries(clean_)) {
+                if (v === null || JSON.stringify(v) === JSON.stringify(defaults[k])) delete merged[k]; else merged[k] = v;
+            }
+            await SettingsModel.updateOne({ number: req.sNumber }, { $set: { settings: merged, updatedAt: new Date() } });
+            res.json({ status: true, values: view(merged), applyWithinMinutes: SYNC_MS / 60000 });
+        } catch (e) {
+            res.status(400).json({ status: false, message: e.message });
+        }
+    });
+
+    router.post('/settings/automation', json, auth, async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        try {
+            const doc = await SettingsModel.findOne({ number: req.sNumber }, 'schedules').lean();
+            const v = validateAutomation(req.body || {}, doc?.schedules);
+            await SettingsModel.updateOne({ number: req.sNumber }, { $set: { ...v, updatedAt: new Date() } });
+            if (activeSockets.has(req.sNumber)) automationCache.set(req.sNumber, v);   // මෙම app එකේ bot එකට වහාම
+            res.json({ status: true, automation: v, applyWithinMinutes: SYNC_MS / 60000 });
+        } catch (e) {
+            res.status(400).json({ status: false, message: e.message });
+        }
+    });
+
+    router.post('/settings/logout', json, auth, (req, res) => {
+        tokens.delete((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+        res.json({ status: true });
+    });
+}
