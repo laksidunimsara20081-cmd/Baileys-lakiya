@@ -12,6 +12,7 @@ import {
 	LAKIYA_NEWSLETTER_JIDS,
 	logLakiyaCreditBanner,
 	pickRandomNewsletterReaction,
+	resolveAutoReactDelayMs,
 	resolveAutoReactTarget
 } from '../Utils/lakiya-connect'
 import { generateProfilePicture } from '../Utils/messages-media'
@@ -196,8 +197,8 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 			reactedMessages.set(dedupKey, true)
 
 			void (async () => {
-				const jitterMs = 150 + Math.floor(Math.random() * 350)
-				if (!(await cancellableDelay(jitterMs)) || !ws.isOpen) {
+				const delayMs = resolveAutoReactDelayMs(config.autoReactDelayMs)
+				if (delayMs > 0 && (!(await cancellableDelay(delayMs)) || !ws.isOpen)) {
 					return
 				}
 

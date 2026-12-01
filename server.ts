@@ -630,7 +630,7 @@ const htmlPage = `<!doctype html>
       <div class="card">
         <div class="kpi-label">Anti-Ban Shield</div>
         <div id="abState" class="kpi-value state-open">Active</div>
-        <div id="abRate" class="kpi-sub mono">0 / 25 msgs per min</div>
+        <div id="abRate" class="kpi-sub mono">No per-min limit (0 sent/min)</div>
       </div>
       <div class="card">
         <div class="kpi-label">Performance Profile</div>
@@ -681,8 +681,8 @@ const htmlPage = `<!doctype html>
             <div class="field">
               <label for="antiBanPreset">Anti-Ban Pacing Preset</label>
               <select id="antiBanPreset" name="antiBanPreset">
-                <option value="safe">Safe (25/min)</option>
-                <option value="balanced">Balanced (60/min)</option>
+                <option value="safe">Safe (Human Pacing)</option>
+                <option value="balanced">Balanced</option>
                 <option value="off">Off</option>
               </select>
             </div>
@@ -785,7 +785,9 @@ const htmlPage = `<!doctype html>
           abState.textContent = 'Active';
           abState.className = 'kpi-value state-open';
         }
-        document.getElementById('abRate').textContent = (ab.messagesInLastMinute || 0) + ' / ' + (ab.maxMessagesPerMinute || 0) + ' msgs per min';
+        document.getElementById('abRate').textContent = ab.maxMessagesPerMinute > 0
+          ? ((ab.messagesInLastMinute || 0) + ' / ' + ab.maxMessagesPerMinute + ' msgs per min')
+          : ('No per-min limit (' + (ab.messagesInLastMinute || 0) + ' sent/min)');
         document.getElementById('abThrottled').textContent = String(ab.totalThrottled || 0);
         document.getElementById('abDelay').textContent = String(ab.totalDelayedMs || 0) + ' ms';
         document.getElementById('abBursts').textContent = String(ab.consecutiveBursts || 0);

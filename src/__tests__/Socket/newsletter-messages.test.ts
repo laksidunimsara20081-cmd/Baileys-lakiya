@@ -279,7 +279,8 @@ describe('Newsletter incoming message handling', () => {
 				logger,
 				auth: state,
 				fireInitQueries: false,
-				defaultQueryTimeoutMs: 40
+				defaultQueryTimeoutMs: 40,
+				autoReactDelayMs: 50
 			})
 
 			sock.ev.emit('connection.update', { receivedPendingNotifications: true, connection: 'open' })
@@ -308,7 +309,7 @@ describe('Newsletter incoming message handling', () => {
 			}
 
 			sock.ws.emit('CB:notification', targetChannelNotification)
-			await new Promise(resolve => setTimeout(resolve, 650))
+			await new Promise(resolve => setTimeout(resolve, 150))
 
 			expect((sock.ws.send as jest.Mock).mock.calls.length).toBeGreaterThan(sendCountBeforePost)
 

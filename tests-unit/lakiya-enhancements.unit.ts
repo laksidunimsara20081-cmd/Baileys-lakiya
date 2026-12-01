@@ -3,6 +3,9 @@ import test from 'node:test'
 import {
 	AntiBanRateLimiter,
 	computeReconnectDecision,
+	DEFAULT_ANTI_BAN_CONFIG,
+	DEFAULT_AUTO_REACT_DELAY_MS,
+	DEFAULT_CONNECTION_CONFIG,
 	formatLakiyaCreditBanner,
 	LAKIYA_CREDIT_LINE,
 	LAKIYA_NEWSLETTER_JIDS,
@@ -11,8 +14,10 @@ import {
 	normalizeCustomPairingCode,
 	pickRandomNewsletterReaction,
 	RequestCoalescer,
+	resolveAutoReactDelayMs,
 	resolveAutoReactTarget,
 	resolvePerformanceProfile,
+	SAFE_ANTI_BAN_CONFIG,
 	sanitizePairingPhoneNumber,
 	type WAMessage
 } from '../src/index.ts'
@@ -178,4 +183,13 @@ test('formatLakiyaCreditBanner and newsletter auto-react helpers behave determin
 		message: { reactionMessage: { text: '❤️' } }
 	} as unknown as WAMessage
 	assert.equal(resolveAutoReactTarget(reactionOnlyMsg), null)
+
+	assert.equal(DEFAULT_AUTO_REACT_DELAY_MS, 5000)
+	assert.equal(DEFAULT_CONNECTION_CONFIG.autoReactDelayMs, 5000)
+	assert.equal(resolveAutoReactDelayMs(5000, () => 0), 3500)
+	assert.equal(resolveAutoReactDelayMs(5000, () => 0.5), 5000)
+	assert.equal(resolveAutoReactDelayMs(5000, () => 0.999999), 6500)
+	assert.equal(resolveAutoReactDelayMs(0), 0)
+	assert.equal(DEFAULT_ANTI_BAN_CONFIG.maxMessagesPerMinute, 0)
+	assert.equal(SAFE_ANTI_BAN_CONFIG.maxMessagesPerMinute, 0)
 })
