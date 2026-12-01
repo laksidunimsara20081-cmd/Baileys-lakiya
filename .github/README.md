@@ -1141,33 +1141,6 @@ Modified, Enhanced & Maintained with ❤️ by Mr Lakiya
 ⭐ Star this repo if it helped you! ⭐
 
 </div>
-```
 
----
 
-✅ Image එක Add කරපු තැන් 4:
-
-<div align="center">
-
-# Location Size Purpose
-1️⃣ Top Banner 100% Main hero image
-2️⃣ About Modifier 180px (circle) Mr Lakiya avatar
-3️⃣ Modifications Section 100px (circle) Section icon
-4️⃣ Credits Footer 100% Footer banner
-
-</div>
-
----
-
-💡 Tips:
-
-<div align="center">
-
-⚠️ Note විස්තරය
-🔒 Image hosting ඔබේ cloud.laksidu.site link එක permanent ද? නැත්නම් GitHub repo එකට upload කරන්න
-🖼️ Image size Banner එකට 1200x400 හෝ 1200x600 හොඳම
-⚡ Load speed Large images slow load වෙයි — compress කරන්න
-🎨 Fallback Image load නොවුනොත් SVG banner එකත් backup විදිහට දාන්න පුළුවන්
-
-</div>
 
