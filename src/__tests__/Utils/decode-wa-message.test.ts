@@ -82,5 +82,36 @@ describe('decodeMessageNode', () => {
 			expect(result.fullMessage.key.participant).toBe(PEER_ID)
 			expect(result.author).toBe(PEER_ID)
 		})
+
+		it('decodes a LID status@broadcast message and populates participantAlt', () => {
+			const PEER_LID = '222222222222222@lid'
+			const stanza = message({
+				id: 'MSG_STATUS_1',
+				from: 'status@broadcast',
+				participant: PEER_LID,
+				participant_pn: PEER_ID,
+				addressing_mode: 'lid'
+			})
+			const result = decodeMessageNode(stanza, ME_ID, ME_LID)
+
+			expect(result.fullMessage.key.remoteJid).toBe('status@broadcast')
+			expect(result.fullMessage.key.participant).toBe(PEER_LID)
+			expect(result.fullMessage.key.participantAlt).toBe(PEER_ID)
+			expect(result.fullMessage.key.remoteJidAlt).toBeUndefined()
+			expect(result.fullMessage.key.fromMe).toBe(false)
+		})
+
+		it('marks own LID status@broadcast message as fromMe', () => {
+			const stanza = message({
+				id: 'MSG_STATUS_OWN',
+				from: 'status@broadcast',
+				participant: ME_LID,
+				addressing_mode: 'lid'
+			})
+			const result = decodeMessageNode(stanza, ME_ID, ME_LID)
+
+			expect(result.fullMessage.key.fromMe).toBe(true)
+			expect(result.fullMessage.key.participant).toBe(ME_LID)
+		})
 	})
 })

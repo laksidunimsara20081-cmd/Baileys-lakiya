@@ -287,7 +287,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		} else {
 			node.attrs.to = jid
 			if (participant) {
-				node.attrs.participant = participant
+				node.attrs.participant = isJidStatusBroadcast(jid) ? jidNormalizedUser(participant) : participant
 			}
 		}
 
@@ -323,9 +323,9 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
 	/** Bulk read messages. Keys can be from different chats & participants */
 	const readMessages = async (keys: WAMessageKey[]) => {
-		const privacySettings = await fetchPrivacySettings()
+		const privacySettings = await fetchPrivacySettings().catch(() => ({}) as { [_: string]: string })
 		// based on privacy settings, we have to change the read type
-		const readType = privacySettings.readreceipts === 'all' ? 'read' : 'read-self'
+		const readType = privacySettings.readreceipts === 'none' ? 'read-self' : 'read'
 		await sendReceipts(keys, readType)
 	}
 
@@ -418,8 +418,13 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		const result = await sock.executeUSyncQuery(query)
 
 		if (result) {
-			// TODO: LID MAP this stuff (lid protocol will now return lid with devices)
-			const lidResults = result.list.filter(a => !!a.lid)
+			// Only store PN->LID mappings when the queried user is a PN JID
+			const lidResults = result.list.filter(
+				a =>
+					!!a.lid &&
+					(isPnUser(a.id) || isHostedPnUser(a.id)) &&
+					(isLidUser(a.lid as string) || isHostedLidUser(a.lid as string))
+			)
 			if (lidResults.length > 0) {
 				logger.trace('Storing LID maps from device call')
 				await signalRepository.lidMapping.storeLIDPNMappings(lidResults.map(a => ({ lid: a.lid as string, pn: a.id })))
@@ -559,14 +564,19 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
 		if (jidsRequiringFetch.length) {
 			// LID if mapped, otherwise original
+			const pnJids = jidsRequiringFetch.filter(jid => !!isPnUser(jid) || !!isHostedPnUser(jid))
+			const lidMappings = pnJids.length ? (await signalRepository.lidMapping.getLIDsForPNs(pnJids)) || [] : []
+			const pnToLidMap = new Map(lidMappings.map(a => [a.pn, a.lid]))
 			const wireJids = [
-				...jidsRequiringFetch.filter(jid => !!isLidUser(jid) || !!isHostedLidUser(jid)),
-				...(
-					(await signalRepository.lidMapping.getLIDsForPNs(
-						jidsRequiringFetch.filter(jid => !!isPnUser(jid) || !!isHostedPnUser(jid))
-					)) || []
-				).map(a => a.lid)
+				...new Set([
+					...jidsRequiringFetch.filter(jid => !!isLidUser(jid) || !!isHostedLidUser(jid)),
+					...pnJids.map(pn => pnToLidMap.get(pn) || pn)
+				])
 			]
+
+			if (!wireJids.length) {
+				return didFetchNewSession
+			}
 
 			logger.debug({ jidsRequiringFetch, wireJids }, 'fetching sessions')
 			const result = await query({
@@ -852,10 +862,32 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 				const additionalDevices = await getUSyncDevices(participantsList, !!useUserDevicesCache, false)
 				devices.push(...additionalDevices)
 
+				if (isStatus && statusJidList?.length && additionalDevices.length === 0) {
+					for (const rawJid of statusJidList) {
+						const normalized = jidNormalizedUser(rawJid)
+						const decoded = jidDecode(normalized)
+						if (decoded?.user) {
+							devices.push({
+								user: decoded.user,
+								device: decoded.device ?? 0,
+								jid: normalized
+							})
+						}
+					}
+				}
+
+				const statusHasLid = isStatus && Boolean(statusJidList?.some(j => isLidUser(j) || isHostedLidUser(j)))
+				const statusHasPn = isStatus && Boolean(statusJidList?.some(j => isPnUser(j) || isHostedPnUser(j)))
+
 				if (isGroup) {
 					additionalAttributes = {
 						...additionalAttributes,
 						addressing_mode: groupData?.addressingMode || 'lid'
+					}
+				} else if (isStatus && !additionalAttributes?.['addressing_mode'] && (statusHasLid || !statusHasPn) && meLid) {
+					additionalAttributes = {
+						...additionalAttributes,
+						addressing_mode: 'lid'
 					}
 				}
 
@@ -866,7 +898,10 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
 				const bytes = encodeWAMessage(patched)
 				reportingMessage = patched
-				const groupAddressingMode = additionalAttributes?.['addressing_mode'] || groupData?.addressingMode || 'lid'
+				const groupAddressingMode =
+					additionalAttributes?.['addressing_mode'] ||
+					groupData?.addressingMode ||
+					(isStatus ? ((statusHasLid || !statusHasPn) && meLid ? 'lid' : 'pn') : 'lid')
 				const groupSenderIdentity = groupAddressingMode === 'lid' && meLid ? meLid : meId
 
 				const { ciphertext, senderKeyDistributionMessage } = await signalRepository.encryptGroupMessage({
@@ -917,7 +952,9 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 					content: ciphertext
 				})
 
-				await authState.keys.set({ 'sender-key-memory': { [jid]: senderKeyMap } })
+				if (!isStatus) {
+					await authState.keys.set({ 'sender-key-memory': { [jid]: senderKeyMap } })
+				}
 			} else {
 				// ADDRESSING CONSISTENCY: Match own identity to conversation context
 				// TODO: investigate if this is true
