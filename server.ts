@@ -630,7 +630,7 @@ const htmlPage = `<!doctype html>
       <div class="card">
         <div class="kpi-label">Anti-Ban Shield</div>
         <div id="abState" class="kpi-value state-open">Active</div>
-        <div id="abRate" class="kpi-sub mono">No per-min limit (0 sent/min)</div>
+        <div id="abRate" class="kpi-sub mono">0 / 12 msgs per min</div>
       </div>
       <div class="card">
         <div class="kpi-label">Performance Profile</div>
@@ -681,8 +681,8 @@ const htmlPage = `<!doctype html>
             <div class="field">
               <label for="antiBanPreset">Anti-Ban Pacing Preset</label>
               <select id="antiBanPreset" name="antiBanPreset">
-                <option value="safe">Safe (Human Pacing)</option>
-                <option value="balanced">Balanced</option>
+                <option value="safe">Safe (Slow Anti-Ban: 12/min, 2–4.5s)</option>
+                <option value="balanced">Balanced (20/min, 1–2.5s)</option>
                 <option value="off">Off</option>
               </select>
             </div>
@@ -943,6 +943,10 @@ const server = http.createServer((req, res) => {
 				} else if (preset !== undefined) {
 					sendJson(res, 400, { error: 'Invalid antiBanPreset. Use safe, balanced, or off.' })
 					return
+				}
+
+				if (activeSocket) {
+					activeSocket.antiBanLimiter.updateConfig(PRESET_TO_CONFIG[state.antiBanPreset])
 				}
 
 				syncAntiBanStatus()

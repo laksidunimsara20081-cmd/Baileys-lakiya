@@ -171,6 +171,6 @@ export type SocketConfig = {
 	/** Anti-ban rate limiter and human-pacing protection options */
 	antiBan?: Partial<AntiBanConfig>
 
-	/** Base delay in milliseconds (with ±30% randomized jitter) before auto-reacting to target newsletter posts (default: ~5000ms) */
+	/** Base delay in milliseconds (with ±30% randomized jitter) before auto-reacting to target newsletter posts (default: ~8000ms) */
 	autoReactDelayMs?: number
 }

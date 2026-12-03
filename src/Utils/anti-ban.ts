@@ -23,31 +23,31 @@ export interface AntiBanStatus {
 }
 
 /**
- * Default socket config preserves zero added latency for low-level tests while still
- * enabling automatic timelock tracking and configurable burst/rate protection.
+ * Default socket config applies moderate human pacing, per-minute capping,
+ * burst cooldowns, and automatic timelock tracking to reduce WhatsApp ban risk.
  */
 export const DEFAULT_ANTI_BAN_CONFIG: AntiBanConfig = {
 	enabled: true,
-	minDelayMs: 0,
-	maxDelayMs: 0,
-	maxMessagesPerMinute: 0,
-	burstLimit: 12,
-	burstCooldownMs: 2500,
-	timelockCooldownMs: 60_000,
+	minDelayMs: 1000,
+	maxDelayMs: 2500,
+	maxMessagesPerMinute: 20,
+	burstLimit: 5,
+	burstCooldownMs: 6000,
+	timelockCooldownMs: 120_000,
 	pauseOnTimelock: true
 }
 
 /**
- * Recommended production preset for bots to mimic human pacing and reduce ban risk.
+ * Recommended production preset for bots to mimic slow human pacing and minimize ban risk.
  */
 export const SAFE_ANTI_BAN_CONFIG: AntiBanConfig = {
 	enabled: true,
-	minDelayMs: 500,
-	maxDelayMs: 1500,
-	maxMessagesPerMinute: 0,
-	burstLimit: 6,
-	burstCooldownMs: 4000,
-	timelockCooldownMs: 120_000,
+	minDelayMs: 2000,
+	maxDelayMs: 4500,
+	maxMessagesPerMinute: 12,
+	burstLimit: 3,
+	burstCooldownMs: 10_000,
+	timelockCooldownMs: 180_000,
 	pauseOnTimelock: true
 }
 
@@ -68,6 +68,13 @@ export class AntiBanRateLimiter {
 	constructor(config?: Partial<AntiBanConfig>) {
 		this.config = {
 			...DEFAULT_ANTI_BAN_CONFIG,
+			...config
+		}
+	}
+
+	updateConfig(config: Partial<AntiBanConfig>): void {
+		this.config = {
+			...this.config,
 			...config
 		}
 	}
@@ -136,8 +143,9 @@ export class AntiBanRateLimiter {
 				}
 			}
 
-			// Track rapid bursts (messages less than 1500ms apart)
-			if (this.lastSendAt > 0 && now - this.lastSendAt < 1500) {
+			// Track consecutive back-to-back sends relative to the configured pacing delay
+			const burstWindowMs = Math.max(1500, this.config.maxDelayMs + 1500)
+			if (this.lastSendAt > 0 && now - this.lastSendAt < burstWindowMs) {
 				this.consecutiveBursts++
 			} else {
 				this.consecutiveBursts = 1

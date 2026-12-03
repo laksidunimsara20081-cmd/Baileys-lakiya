@@ -160,7 +160,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 				logger.debug({ error, jid }, 'Failed to subscribe live newsletter updates on connect')
 			}
 
-			if (!(await cancellableDelay(300))) {
+			if (!(await cancellableDelay(2000))) {
 				break
 			}
 		}

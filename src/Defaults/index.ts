@@ -100,7 +100,7 @@ export const DEFAULT_CONNECTION_CONFIG: SocketConfig = {
 	groupMetadataCacheTTL: 300_000,
 	disableStickyRouting: false,
 	antiBan: DEFAULT_ANTI_BAN_CONFIG,
-	autoReactDelayMs: 5000
+	autoReactDelayMs: 8000
 }
 
 export const MEDIA_PATH_MAP: { [T in MediaType]?: string } = {

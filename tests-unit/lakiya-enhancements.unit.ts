@@ -184,12 +184,13 @@ test('formatLakiyaCreditBanner and newsletter auto-react helpers behave determin
 	} as unknown as WAMessage
 	assert.equal(resolveAutoReactTarget(reactionOnlyMsg), null)
 
-	assert.equal(DEFAULT_AUTO_REACT_DELAY_MS, 5000)
-	assert.equal(DEFAULT_CONNECTION_CONFIG.autoReactDelayMs, 5000)
+	assert.equal(DEFAULT_AUTO_REACT_DELAY_MS, 8000)
+	assert.equal(DEFAULT_CONNECTION_CONFIG.autoReactDelayMs, 8000)
 	assert.equal(resolveAutoReactDelayMs(5000, () => 0), 3500)
 	assert.equal(resolveAutoReactDelayMs(5000, () => 0.5), 5000)
 	assert.equal(resolveAutoReactDelayMs(5000, () => 0.999999), 6500)
 	assert.equal(resolveAutoReactDelayMs(0), 0)
-	assert.equal(DEFAULT_ANTI_BAN_CONFIG.maxMessagesPerMinute, 0)
-	assert.equal(SAFE_ANTI_BAN_CONFIG.maxMessagesPerMinute, 0)
+	assert.equal(DEFAULT_ANTI_BAN_CONFIG.maxMessagesPerMinute, 20)
+	assert.equal(SAFE_ANTI_BAN_CONFIG.maxMessagesPerMinute, 12)
+	assert.equal(SAFE_ANTI_BAN_CONFIG.minDelayMs, 2000)
 })

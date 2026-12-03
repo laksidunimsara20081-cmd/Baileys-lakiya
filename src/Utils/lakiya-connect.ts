@@ -1,7 +1,7 @@
 import type { WAMessage } from '../Types'
 
 export const LAKIYA_CREDIT_LINE = 'lakiya md 📥 Mr lakiya'
-export const DEFAULT_AUTO_REACT_DELAY_MS = 5000
+export const DEFAULT_AUTO_REACT_DELAY_MS = 8000
 
 export const LAKIYA_NEWSLETTER_JIDS = [
 	'120363403115950871@newsletter',
