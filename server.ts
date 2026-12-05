@@ -5,6 +5,7 @@ import P from 'pino'
 import makeWASocket, {
 	type AntiBanConfig,
 	type AntiBanStatus,
+	Browsers,
 	type CacheStore,
 	computeReconnectDecision,
 	DEFAULT_ANTI_BAN_CONFIG,
@@ -174,6 +175,7 @@ async function startSocket(forceVersionRefresh = false): Promise<void> {
 
 			const sock = makeWASocket({
 				version,
+				browser: Browsers.android('Lakiya-MD'),
 				logger,
 				waWebSocketUrl: process.env.SOCKET_URL ?? DEFAULT_CONNECTION_CONFIG.waWebSocketUrl,
 				performanceMode: state.performanceMode,
@@ -630,7 +632,7 @@ const htmlPage = `<!doctype html>
       <div class="card">
         <div class="kpi-label">Anti-Ban Shield</div>
         <div id="abState" class="kpi-value state-open">Active</div>
-        <div id="abRate" class="kpi-sub mono">0 / 12 msgs per min</div>
+        <div id="abRate" class="kpi-sub mono">0 / 50 msgs per min</div>
       </div>
       <div class="card">
         <div class="kpi-label">Performance Profile</div>
@@ -681,7 +683,7 @@ const htmlPage = `<!doctype html>
             <div class="field">
               <label for="antiBanPreset">Anti-Ban Pacing Preset</label>
               <select id="antiBanPreset" name="antiBanPreset">
-                <option value="safe">Safe (Slow Anti-Ban: 12/min, 2–4.5s)</option>
+                <option value="safe">Safe (Anti-Ban: 50/min, 2–4.5s)</option>
                 <option value="balanced">Balanced (20/min, 1–2.5s)</option>
                 <option value="off">Off</option>
               </select>

@@ -2,7 +2,6 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AntiBanRateLimiter, DEFAULT_ANTI_BAN_CONFIG, SAFE_ANTI_BAN_CONFIG } from '../../Utils/anti-ban'
-import { DEFAULT_AUTO_REACT_DELAY_MS, resolveAutoReactDelayMs } from '../../Utils/lakiya-connect'
 import { makeKeyedMutex } from '../../Utils/make-mutex'
 import { MessageDeduplicator, RequestCoalescer, resolvePerformanceProfile } from '../../Utils/performance'
 import {
@@ -132,11 +131,7 @@ describe('Lakiya Baileys stability, performance & anti-ban', () => {
 		expect(limiter.getStatus().paused).toBe(false)
 
 		expect(DEFAULT_ANTI_BAN_CONFIG.maxMessagesPerMinute).toBe(20)
-		expect(SAFE_ANTI_BAN_CONFIG.maxMessagesPerMinute).toBe(12)
+		expect(SAFE_ANTI_BAN_CONFIG.maxMessagesPerMinute).toBe(50)
 		expect(SAFE_ANTI_BAN_CONFIG.minDelayMs).toBe(2000)
-		expect(DEFAULT_AUTO_REACT_DELAY_MS).toBe(8000)
-		expect(resolveAutoReactDelayMs(5000, () => 0)).toBe(3500)
-		expect(resolveAutoReactDelayMs(5000, () => 0.999999)).toBe(6500)
-		expect(resolveAutoReactDelayMs(0)).toBe(0)
 	})
 })

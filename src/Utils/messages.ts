@@ -36,6 +36,11 @@ import type {
 } from '../Types'
 import { WAMessageStatus, WAProto } from '../Types'
 import { isJidGroup, isJidNewsletter, isJidStatusBroadcast, jidNormalizedUser } from '../WABinary'
+import {
+	ensureAudioStickerProtoSupport,
+	getAudioStickerInnerMessage,
+	type MessageWithAudioSticker
+} from './audio-sticker'
 import { sha256 } from './crypto'
 import { generateMessageIDV2, getKeyAuthor, unixTimestampSeconds } from './generics'
 import type { ILogger } from './logger'
@@ -397,6 +402,37 @@ export const generateForwardMessageContent = (message: WAMessage, forceForward?:
 		throw new Boom('no content in message', { statusCode: 400 })
 	}
 
+	const hasAudioStickerWrapper = (msg: WAMessageContent | null | undefined): boolean => {
+		let cur = msg
+		for (let i = 0; i < 5 && cur; i++) {
+			if (getAudioStickerInnerMessage(cur)) {
+				return true
+			}
+
+			const inner =
+				cur.ephemeralMessage ||
+				cur.viewOnceMessage ||
+				cur.documentWithCaptionMessage ||
+				cur.viewOnceMessageV2 ||
+				cur.viewOnceMessageV2Extension ||
+				cur.editedMessage ||
+				cur.associatedChildMessage ||
+				cur.groupStatusMessage ||
+				cur.groupStatusMessageV2 ||
+				cur.deviceSentMessage
+			if (!inner) {
+				break
+			}
+
+			cur = inner.message
+		}
+
+		return false
+	}
+
+	const isAudioSticker = hasAudioStickerWrapper(content)
+	ensureAudioStickerProtoSupport()
+
 	// hacky copy
 	content = normalizeMessageContent(content)
 	content = proto.Message.decode(proto.Message.encode(content!).finish())
@@ -417,6 +453,13 @@ export const generateForwardMessageContent = (message: WAMessage, forceForward?:
 		key_.contextInfo = { forwardingScore: score, isForwarded: true }
 	} else {
 		key_.contextInfo = {}
+	}
+
+	if (isAudioSticker) {
+		const wrapped: MessageWithAudioSticker = {
+			audioStickerMessage: { message: content }
+		}
+		return wrapped
 	}
 
 	return content
@@ -1581,15 +1624,41 @@ export const generateWAMessageContent = async (
 		m = wrapMessageWithFutureProof(m, 'lottieStickerMessage')
 	}
 
+	const markInnerMediaViewOnce = (target: WAMessageContent) => {
+		if (target.imageMessage) {
+			target.imageMessage.viewOnce = true
+		}
+
+		if (target.videoMessage) {
+			target.videoMessage.viewOnce = true
+		}
+
+		if (target.audioMessage) {
+			target.audioMessage.viewOnce = true
+		}
+
+		if (target.ptvMessage) {
+			target.ptvMessage.viewOnce = true
+		}
+	}
+
 	if (hasOptionalProperty(message, 'viewOnce') && message.viewOnce) {
-		m = wrapMessageWithFutureProof(m, 'viewOnceMessage')
+		markInnerMediaViewOnce(m)
+		const wrapperKey = m.audioMessage
+			? 'viewOnceMessageV2Extension'
+			: m.imageMessage || m.videoMessage || m.ptvMessage
+				? 'viewOnceMessageV2'
+				: 'viewOnceMessage'
+		m = wrapMessageWithFutureProof(m, wrapperKey)
 	}
 
 	if (hasOptionalProperty(message, 'viewOnceV2') && message.viewOnceV2) {
+		markInnerMediaViewOnce(m)
 		m = wrapMessageWithFutureProof(m, 'viewOnceMessageV2')
 	}
 
 	if (hasOptionalProperty(message, 'viewOnceV2Extension') && message.viewOnceV2Extension) {
+		markInnerMediaViewOnce(m)
 		m = wrapMessageWithFutureProof(m, 'viewOnceMessageV2Extension')
 	}
 
@@ -1759,9 +1828,46 @@ export const normalizeMessageContent = (content: WAMessageContent | null | undef
 			message?.groupStatusMessage ||
 			message?.groupStatusMessageV2 ||
 			message?.lottieStickerMessage ||
+			getAudioStickerInnerMessage(message) ||
 			message?.deviceSentMessage
 		)
 	}
+}
+
+/** Returns true when a message is wrapped in a View Once container or carries an inner viewOnce media flag */
+export const isViewOnceMessage = (content: WAMessageContent | null | undefined): boolean => {
+	let current = content
+	for (let i = 0; i < 6 && current; i++) {
+		if (current.viewOnceMessage || current.viewOnceMessageV2 || current.viewOnceMessageV2Extension) {
+			return true
+		}
+
+		if (
+			current.imageMessage?.viewOnce ||
+			current.videoMessage?.viewOnce ||
+			current.audioMessage?.viewOnce ||
+			current.ptvMessage?.viewOnce ||
+			current.extendedTextMessage?.viewOnce
+		) {
+			return true
+		}
+
+		const inner =
+			current.ephemeralMessage ||
+			current.documentWithCaptionMessage ||
+			current.editedMessage ||
+			current.associatedChildMessage ||
+			current.groupStatusMessage ||
+			current.groupStatusMessageV2 ||
+			current.deviceSentMessage
+		if (!inner) {
+			break
+		}
+
+		current = inner.message
+	}
+
+	return false
 }
 
 /**
@@ -2091,7 +2197,8 @@ export const assertMediaContent = (content: proto.IMessage | null | undefined) =
 		content?.imageMessage ||
 		content?.videoMessage ||
 		content?.audioMessage ||
-		content?.stickerMessage
+		content?.stickerMessage ||
+		content?.ptvMessage
 	if (!mediaContent) {
 		throw new Boom('given message is not a media message', { statusCode: 400, data: content })
 	}

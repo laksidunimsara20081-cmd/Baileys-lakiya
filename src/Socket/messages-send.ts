@@ -31,6 +31,7 @@ import {
 	getStatusCodeForMediaRetry,
 	getUrlFromDirectPath,
 	getWAUploadToServer,
+	isViewOnceMessage,
 	MessageRetryManager,
 	normalizeMessageContent,
 	parseAndInjectE2ESessions,
@@ -786,7 +787,10 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 		}
 
 		await authState.keys.transaction(async () => {
-			const mediaType = getMediaType(message)
+			const isViewOnce = isViewOnceMessage(message)
+			const mediaType =
+				getMediaType(message) ||
+				((isNewsletter || isViewOnce) && normalizedMessage ? getMediaType(normalizedMessage) : '')
 			if (mediaType) {
 				extraAttrs['mediatype'] = mediaType
 			}
@@ -808,7 +812,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 					attrs: {
 						to: jid,
 						id: msgId,
-						type: getMessageType(message),
+						type: getMessageType(message, normalizedMessage),
 						...(additionalAttributes || {})
 					},
 					content: binaryNodeContent

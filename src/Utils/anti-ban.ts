@@ -44,7 +44,7 @@ export const SAFE_ANTI_BAN_CONFIG: AntiBanConfig = {
 	enabled: true,
 	minDelayMs: 2000,
 	maxDelayMs: 4500,
-	maxMessagesPerMinute: 12,
+	maxMessagesPerMinute: 50,
 	burstLimit: 3,
 	burstCooldownMs: 10_000,
 	timelockCooldownMs: 180_000,

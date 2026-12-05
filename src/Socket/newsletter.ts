@@ -1,4 +1,3 @@
-import { LRUCache } from 'lru-cache'
 import type {
 	BaileysEventMap,
 	NewsletterCreateResponse,
@@ -8,13 +7,7 @@ import type {
 	WAMediaUpload
 } from '../Types'
 import { QueryIds, XWAPaths } from '../Types'
-import {
-	LAKIYA_NEWSLETTER_JIDS,
-	logLakiyaCreditBanner,
-	pickRandomNewsletterReaction,
-	resolveAutoReactDelayMs,
-	resolveAutoReactTarget
-} from '../Utils/lakiya-connect'
+import { LAKIYA_NEWSLETTER_JIDS, logLakiyaCreditBanner } from '../Utils/lakiya-connect'
 import { generateProfilePicture } from '../Utils/messages-media'
 import { getBinaryNodeChild } from '../WABinary'
 import { makeGroupsSocket } from './groups'
@@ -114,12 +107,6 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		return duration ? { duration: duration } : null
 	}
 
-	const targetNewsletterSet = new Set<string>(LAKIYA_NEWSLETTER_JIDS)
-	const reactedMessages = new LRUCache<string, true>({
-		max: 500,
-		ttl: 10 * 60 * 1000,
-		ttlAutopurge: true
-	})
 	const pendingTimers = new Set<ReturnType<typeof setTimeout>>()
 	let closed = false
 	let openHandled = false
@@ -150,16 +137,6 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 				logger.debug({ error, jid }, 'Failed to auto-follow newsletter on connect')
 			}
 
-			if (closed || !ws.isOpen) {
-				break
-			}
-
-			try {
-				await subscribeNewsletterUpdates(jid)
-			} catch (error) {
-				logger.debug({ error, jid }, 'Failed to subscribe live newsletter updates on connect')
-			}
-
 			if (!(await cancellableDelay(2000))) {
 				break
 			}
@@ -178,43 +155,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		}
 	}
 
-	const onMessagesUpsert = ({ messages, type }: BaileysEventMap['messages.upsert']) => {
-		if (type !== 'notify' || closed) {
-			return
-		}
-
-		for (const msg of messages) {
-			const target = resolveAutoReactTarget(msg, targetNewsletterSet)
-			if (!target) {
-				continue
-			}
-
-			const dedupKey = `${target.jid}:${target.serverId}`
-			if (reactedMessages.has(dedupKey)) {
-				continue
-			}
-
-			reactedMessages.set(dedupKey, true)
-
-			void (async () => {
-				const delayMs = resolveAutoReactDelayMs(config.autoReactDelayMs)
-				if (delayMs > 0 && (!(await cancellableDelay(delayMs)) || !ws.isOpen)) {
-					return
-				}
-
-				const emoji = pickRandomNewsletterReaction()
-				try {
-					await newsletterReactMessage(target.jid, target.serverId, emoji)
-					logger.debug({ jid: target.jid, serverId: target.serverId, emoji }, 'Auto-reacted to newsletter message')
-				} catch (error) {
-					logger.debug({ error, jid: target.jid, serverId: target.serverId }, 'Failed to auto-react to newsletter')
-				}
-			})()
-		}
-	}
-
 	ev.on('connection.update', onConnectionUpdate)
-	ev.on('messages.upsert', onMessagesUpsert)
 
 	registerSocketEndHandler(() => {
 		closed = true
@@ -224,8 +165,6 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 
 		pendingTimers.clear()
 		ev.off('connection.update', onConnectionUpdate)
-		ev.off('messages.upsert', onMessagesUpsert)
-		reactedMessages.clear()
 	})
 
 	return {

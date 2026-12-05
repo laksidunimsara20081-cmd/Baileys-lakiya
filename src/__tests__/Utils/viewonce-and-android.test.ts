@@ -3,13 +3,19 @@ import { randomBytes } from 'crypto'
 import { proto } from '../../../WAProto/index.js'
 import { DEFAULT_CONNECTION_CONFIG } from '../../Defaults'
 import type { SignalCreds } from '../../Types'
+import type { SignalRepositoryWithLIDStore } from '../../Types/Signal'
 import { Browsers, getPlatformId } from '../../Utils/browser-utils'
 import { getCompanionPlatformId } from '../../Utils/companion-reg-client-utils'
 import { Curve, signedKeyPair } from '../../Utils/crypto'
+import { decryptMessageNode } from '../../Utils/decode-wa-message'
+import type { ILogger } from '../../Utils/logger'
 import {
+	assertMediaContent,
 	downloadMediaMessage,
 	extractMessageContent,
+	generateWAMessageContent,
 	getContentType,
+	isViewOnceMessage,
 	normalizeMessageContent
 } from '../../Utils/messages'
 import { generateRegistrationNode } from '../../Utils/validate-connection'
@@ -121,5 +127,85 @@ describe('ViewOnce normalization and media extraction', () => {
 		} finally {
 			fetchSpy.mockRestore()
 		}
+	})
+
+	it('detects all View Once wrapper variants and inner flags via isViewOnceMessage', () => {
+		expect(isViewOnceMessage({ viewOnceMessage: { message: { imageMessage: {} } } })).toBe(true)
+		expect(isViewOnceMessage({ viewOnceMessageV2: { message: { videoMessage: {} } } })).toBe(true)
+		expect(isViewOnceMessage({ viewOnceMessageV2Extension: { message: { audioMessage: {} } } })).toBe(true)
+		expect(isViewOnceMessage({ ephemeralMessage: { message: { imageMessage: { viewOnce: true } } } })).toBe(true)
+		expect(isViewOnceMessage({ deviceSentMessage: { message: { ptvMessage: { viewOnce: true } } } })).toBe(true)
+		expect(isViewOnceMessage({ imageMessage: { mimetype: 'image/jpeg' } })).toBe(false)
+		expect(isViewOnceMessage({ conversation: 'hello' })).toBe(false)
+	})
+
+	it('wraps viewOnce image in viewOnceMessageV2 and audio in viewOnceMessageV2Extension with inner viewOnce=true', async () => {
+		const silentLogger: ILogger = {
+			level: 'silent',
+			child: () => silentLogger,
+			trace: () => {},
+			debug: () => {},
+			info: () => {},
+			warn: () => {},
+			error: () => {}
+		}
+		const upload = async () => ({
+			mediaUrl: 'https://mmg.whatsapp.net/v/t62.15575-24/test.enc',
+			directPath: '/v/t62.15575-24/test.enc'
+		})
+
+		const imgMsg = await generateWAMessageContent(
+			{ image: Buffer.from('fake-img'), jpegThumbnail: '', viewOnce: true },
+			{ upload, logger: silentLogger }
+		)
+		expect(imgMsg.viewOnceMessageV2?.message?.imageMessage?.viewOnce).toBe(true)
+
+		const audioMsg = await generateWAMessageContent(
+			{ audio: Buffer.from('fake-ogg'), ptt: false, seconds: 3, viewOnce: true },
+			{ upload, logger: silentLogger }
+		)
+		expect(audioMsg.viewOnceMessageV2Extension?.message?.audioMessage?.viewOnce).toBe(true)
+	})
+
+	it('supports ptvMessage in assertMediaContent', () => {
+		const ptv = { directPath: '/v/t62.15575-24/ptv.enc', viewOnce: true }
+		expect(assertMediaContent({ viewOnceMessageV2: { message: { ptvMessage: ptv } } })).toEqual(ptv)
+	})
+
+	it('marks key.isViewOnce on view_once_unavailable_fanout stanzas', async () => {
+		const silentLogger: ILogger = {
+			level: 'silent',
+			child: () => silentLogger,
+			trace: () => {},
+			debug: () => {},
+			info: () => {},
+			warn: () => {},
+			error: () => {}
+		}
+		const repo = {
+			lidMapping: {
+				getLIDForPN: jest.fn(async () => undefined)
+			}
+		} as unknown as SignalRepositoryWithLIDStore
+
+		const { fullMessage, decrypt } = decryptMessageNode(
+			{
+				tag: 'message',
+				attrs: {
+					from: '94771234567@s.whatsapp.net',
+					id: 'VO_STUB_1',
+					t: '1700000100',
+					type: 'media'
+				},
+				content: [{ tag: 'unavailable', attrs: { type: 'view_once_unavailable_fanout' } }]
+			},
+			'94770000000:1@s.whatsapp.net',
+			'111111111111111@lid',
+			repo,
+			silentLogger
+		)
+
+		await decrypt()
+		expect(fullMessage.key.isViewOnce).toBe(true)
 	})
 })

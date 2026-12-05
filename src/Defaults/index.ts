@@ -5,7 +5,7 @@ import { DEFAULT_ANTI_BAN_CONFIG } from '../Utils/anti-ban'
 import { Browsers } from '../Utils/browser-utils'
 import logger from '../Utils/logger'
 
-const version = [2, 3000, 1043857760]
+const version = [2, 3000, 1056491763]
 
 export const UNAUTHORIZED_CODES = [401, 403, 419]
 
@@ -99,8 +99,7 @@ export const DEFAULT_CONNECTION_CONFIG: SocketConfig = {
 	dedupMax: 2000,
 	groupMetadataCacheTTL: 300_000,
 	disableStickyRouting: false,
-	antiBan: DEFAULT_ANTI_BAN_CONFIG,
-	autoReactDelayMs: 8000
+	antiBan: DEFAULT_ANTI_BAN_CONFIG
 }
 
 export const MEDIA_PATH_MAP: { [T in MediaType]?: string } = {
@@ -119,8 +118,10 @@ export const MEDIA_PATH_MAP: { [T in MediaType]?: string } = {
 export const NEWSLETTER_MEDIA_PATH_MAP: { [T in MediaType]?: string } = {
 	image: '/newsletter/newsletter-image',
 	video: '/newsletter/newsletter-video',
+	gif: '/newsletter/newsletter-video',
 	document: '/newsletter/newsletter-document',
 	audio: '/newsletter/newsletter-audio',
+	ptt: '/newsletter/newsletter-audio',
 	sticker: '/newsletter/newsletter-image',
 	'thumbnail-link': '/newsletter/newsletter-thumbnail-link'
 }

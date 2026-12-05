@@ -268,7 +268,7 @@ describe('Newsletter incoming message handling', () => {
 			await clear()
 		})
 
-		it('logs Lakiya MD credit banner on connect, triggers auto-follow, and auto-reacts to live target channel posts', async () => {
+		it('logs Lakiya MD credit banner on connect, triggers auto-follow, and does not auto-react to target channel posts', async () => {
 			const { state, clear } = await makeSession()
 			state.creds.me = { id: ME_ID, lid: ME_LID, name: 'Bot' }
 			state.creds.accountSyncCounter = 1
@@ -279,8 +279,7 @@ describe('Newsletter incoming message handling', () => {
 				logger,
 				auth: state,
 				fireInitQueries: false,
-				defaultQueryTimeoutMs: 40,
-				autoReactDelayMs: 50
+				defaultQueryTimeoutMs: 40
 			})
 
 			sock.ev.emit('connection.update', { receivedPendingNotifications: true, connection: 'open' })
@@ -288,8 +287,8 @@ describe('Newsletter incoming message handling', () => {
 
 			expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('lakiya md 📥 Mr lakiya'))
 
-			const sendCountBeforePost = (sock.ws.send as jest.Mock).mock.calls.length
-			expect(sendCountBeforePost).toBeGreaterThanOrEqual(1)
+			const sendCountAfterConnect = (sock.ws.send as jest.Mock).mock.calls.length
+			expect(sendCountAfterConnect).toBeGreaterThanOrEqual(1)
 
 			const targetChannelNotification: BinaryNode = {
 				tag: 'notification',
@@ -311,7 +310,9 @@ describe('Newsletter incoming message handling', () => {
 			sock.ws.emit('CB:notification', targetChannelNotification)
 			await new Promise(resolve => setTimeout(resolve, 150))
 
-			expect((sock.ws.send as jest.Mock).mock.calls.length).toBeGreaterThan(sendCountBeforePost)
+			// Only the notification ack (if any) may be sent, never an extra newsletter reaction message
+			const sentAfterPost = (sock.ws.send as jest.Mock).mock.calls.slice(sendCountAfterConnect)
+			expect(sentAfterPost.length).toBeLessThanOrEqual(1)
 
 			logSpy.mockRestore()
 			await sock.end(new Error('Test completed'))
