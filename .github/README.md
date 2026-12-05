@@ -1,10 +1,6 @@
 
 <div align="center">
-
-<!-- 🖼️ Custom Banner Image -->
 <img src="https://cloud.laksidu.site/tg/stream/3162/photo_7871.jpg" width="100%" alt="LAKIYA OFC BAILEYS Banner"/>
-
-<!-- ⌨️ Typing Animation -->
 <a href="https://github.com/laksidunimsara20081-cmd/Baileys-lakiya">
 <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=700&size=26&duration=3000&pause=800&color=00FFAA&center=true&vCenter=true&multiline=true&width=900&height=120&lines=LAKIYA+OFC+BAILEYS+%F0%9F%9A%80;Modified+%26+Enhanced+by+Mr+Lakiya+%F0%9F%91%A8%E2%80%8D%F0%9F%92%BB;High-Speed+WhatsApp+Web+API+%E2%9A%A1;Anti-Ban+Hardened+%F0%9F%9B%A1%EF%B8%8F;Zero-405+Auto+Recovery+%F0%9F%94%A5" alt="Typing SVG" />
 </a>
