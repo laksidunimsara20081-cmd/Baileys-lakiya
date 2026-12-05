@@ -175,7 +175,7 @@ async function startSocket(forceVersionRefresh = false): Promise<void> {
 
 			const sock = makeWASocket({
 				version,
-				browser: Browsers.android('Lakiya-MD'),
+				browser: Browsers.macOS('Safari'),
 				logger,
 				waWebSocketUrl: process.env.SOCKET_URL ?? DEFAULT_CONNECTION_CONFIG.waWebSocketUrl,
 				performanceMode: state.performanceMode,
